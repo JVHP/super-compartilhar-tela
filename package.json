@@ -1,0 +1,17 @@
+{
+  "name": "super-compartilhar-tela",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "type": "module",
+  "dependencies": {
+    "@discord/embedded-app-sdk": "^2.5.0",
+    "peerjs": "^1.5.5"
+  },
+  "devDependencies": {
+    "vite": "^8.3.0"
+  },
+  "private": true
+}
