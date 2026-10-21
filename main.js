@@ -1,4 +1,5 @@
 import Peer from 'peerjs'
+import { version } from './package.json' // import nomeado: o Vite só embute o campo usado, não o package.json inteiro
 
 const $ = id => document.getElementById(id)
 const status = (text, state = '') => {
@@ -9,7 +10,11 @@ const q = new URLSearchParams(location.search)
 const isHost = q.has('host')
 document.body.classList.add(isHost ? 'host' : 'viewer')
 const env = import.meta.env
-const publicUrl = env.VITE_VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + env.VITE_VERCEL_PROJECT_PRODUCTION_URL : location.origin
+// discreto no canto, mas suficiente pra saber o que está no ar: versão + commit do deploy (quando o Vercel expõe)
+const sha = env.VITE_VERCEL_GIT_COMMIT_SHA
+$('ver').textContent = `v${version}${sha ? ' · ' + sha.slice(0, 7) : ''}`
+$('ver').title = sha ? `Versão ${version}, commit ${sha.slice(0, 7)}` : `Versão ${version} (local)`
+const publicUrl =env.VITE_VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + env.VITE_VERCEL_PROJECT_PRODUCTION_URL : location.origin
 let room = q.get('room')
 let openLink = url => open(url)
 
