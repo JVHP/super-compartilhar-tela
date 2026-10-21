@@ -14,7 +14,7 @@ const env = import.meta.env
 const sha = env.VITE_VERCEL_GIT_COMMIT_SHA
 $('ver').textContent = `v${version}${sha ? ' · ' + sha.slice(0, 7) : ''}`
 $('ver').title = sha ? `Versão ${version}, commit ${sha.slice(0, 7)}` : `Versão ${version} (local)`
-const publicUrl =env.VITE_VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + env.VITE_VERCEL_PROJECT_PRODUCTION_URL : location.origin
+const publicUrl = env.VITE_VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + env.VITE_VERCEL_PROJECT_PRODUCTION_URL : location.origin
 let room = q.get('room')
 let openLink = url => open(url)
 
@@ -37,7 +37,10 @@ if (!room) {
 }
 
 // TURN próprio (api/turn.js): os TURN embutidos no PeerJS (*.turn.peerjs.com) saíram do ar
-const turn = await fetch('/api/turn').then(r => (r.ok ? r.json() : [])).catch(() => [])
+// com prazo: esse await trava o resto do arquivo, e sem relay a transmissão ainda funciona na maioria das redes
+const turn = await fetch('/api/turn', { signal: AbortSignal.timeout(5000) })
+  .then(r => (r.ok ? r.json() : []))
+  .catch(() => [])
 const peerOpts = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, ...turn] } }
 const hostId = 'sct-' + room
 
@@ -124,7 +127,11 @@ if (isHost) {
     // avisa na mão: o 'close' da chamada não chega de forma confiável e o quadro ficaria congelado lá
     conns.forEach(c => c.open && c.send({ gone: id }))
     if (id === focus) setFocus(null) // a janela em destaque sumiu: todo mundo volta pro mosaico
-    if (id === 'cam') $('camBtn').ariaPressed = 'false'
+    if (id === 'cam') {
+      $('cam').srcObject = null
+      $('cam').hidden = true
+      $('camBtn').ariaPressed = 'false'
+    }
     syncAdd()
     calls.filter(c => c.metadata.kind === 'screen').forEach(setBitrate)
   }
