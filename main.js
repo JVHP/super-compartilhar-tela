@@ -44,18 +44,33 @@ const turn = await fetch('/api/turn', { signal: AbortSignal.timeout(5000) })
 const peerOpts = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, ...turn] } }
 const hostId = 'sct-' + room
 
+// Autoplay COM SOM é bloqueado pelo navegador: o play() falha e quem assiste fica com a tela preta.
+// Era intermitente porque o getDisplayMedia só devolve faixa de áudio em alguns tipos de captura —
+// com áudio, bloqueado; sem áudio, passava. Então todo vídeo entra mudo e o som liga num clique.
+let sound = false
+const play = v => {
+  v.muted = isHost || !sound // o host nunca ouve a própria tela: microfonia
+  v.play().catch(() => {}) // play() explícito: o atributo autoplay sozinho não garante nada
+}
+$('sound').onclick = () => {
+  sound = true
+  document.querySelectorAll('main video').forEach(play)
+  $('sound').hidden = true
+}
+
 // cada janela compartilhada é um vídeo no mosaico; a câmera fica por cima, num canto
 let onTile = () => {} // o que o clique num vídeo faz: destacar pra todos (host) ou maximizar só pra mim (espectador)
 const tile = (id, stream, title) => {
   let v = $('stage').querySelector(`[data-id="${id}"]`)
   if (!v) {
-    v = Object.assign(document.createElement('video'), { autoplay: true, playsInline: true, muted: isHost })
+    v = Object.assign(document.createElement('video'), { autoplay: true, playsInline: true })
     v.dataset.id = id
     v.onclick = () => onTile(id)
     $('stage').append(v)
   }
-  v.title = title
+  v.title = title ?? ''
   v.srcObject = stream
+  play(v)
   layout()
 }
 const untile = id => {
@@ -83,8 +98,29 @@ if (isHost) {
   let next = 1
   let focus = null // janela em destaque para todos; null = mosaico
   const peer = new Peer(hostId, peerOpts)
-  const count = () => status(`${viewers.size} ${viewers.size === 1 ? 'pessoa' : 'pessoas'} assistindo`, 'ok')
+  let gauge = ''
+  const count = () => status(`${viewers.size} ${viewers.size === 1 ? 'pessoa' : 'pessoas'} assistindo${gauge}`, 'ok')
   const screens = () => [...shares].filter(([, s]) => s.kind === 'screen')
+  // termômetro: sem número, "ficou ruim" não dá pra investigar. qualityLimitationReason diz na hora
+  // se o gargalo é banda ou CPU, e a resolução mostra quando o 1080p está saindo em 540p.
+  let last
+  setInterval(async () => {
+    const c = calls.find(c => c.metadata.kind === 'screen' && (!focus || c.metadata.id === focus))
+    const report = c && (await c.peerConnection?.getStats().catch(() => null))
+    let s
+    report?.forEach(r => r.type === 'outbound-rtp' && r.kind === 'video' && (s = r))
+    if (!s?.frameHeight) {
+      if (!gauge) return
+      gauge = ''
+      return count()
+    }
+    const prev = last
+    last = s
+    const mbps = prev?.ssrc === s.ssrc && s.timestamp > prev.timestamp ? ((s.bytesSent - prev.bytesSent) * 8) / (s.timestamp - prev.timestamp) / 1e3 : 0
+    const why = { cpu: 'CPU', bandwidth: 'banda' }[s.qualityLimitationReason]
+    gauge = ` · ${s.frameWidth}×${s.frameHeight} ${Math.round(s.framesPerSecond || 0)}fps ${mbps.toFixed(1)} Mbps${why ? ` · limitado por ${why}` : ''}`
+    count()
+  }, 2000)
 
   const quality = () => {
     const [height, fps, mbps] = $('quality').value.split(',').map(Number)
@@ -94,21 +130,37 @@ if (isHost) {
     const { height, fps } = quality()
     return { frameRate: { ideal: fps, max: fps }, ...(height && { height: { max: height } }) }
   }
-  // 60 fps: sob pouca banda o navegador sacrifica resolução pra manter fluidez; 30 fps: o contrário
+  // ajusta o rate-control do codificador; quem decide o que sacrificar sob pressão é o degradationPreference
   const hint = () => (quality().fps > 30 ? 'motion' : 'detail')
-  const setBitrate = c => {
+  // setParameters() rejeita se outro get/set do mesmo sender ainda estiver no caminho — e o teto de banda
+  // simplesmente não entra. Aí o Chrome manda 1080p60 no default dele (~2,5 Mbps) e a tela parece 480p.
+  // Acontecia direto: drop() e setFocus() chamavam isto duas vezes no mesmo tick. Uma fila sequencial resolve.
+  let queue = Promise.resolve()
+  const tune = () => (queue = queue.then(apply, apply))
+  const apply = async () => {
     const { bitrate } = quality()
-    // em destaque, a janela escolhida leva a banda toda e as outras ficam no mínimo (continuam indo, pra troca ser instantânea);
-    // no mosaico, as janelas dividem o teto, senão 3 janelas gastariam 3× o que está escrito no seletor
-    const max =
-      c.metadata.kind !== 'screen' ? 2_000_000
-      : focus ? (c.metadata.id === focus ? bitrate : 150_000)
-      : bitrate / Math.max(screens().length, 1)
-    for (const s of c.peerConnection?.getSenders() ?? []) {
-      const p = s.getParameters()
-      if (s.track?.kind !== 'video' || !p.encodings?.[0]) continue
-      p.encodings[0].maxBitrate = max
-      s.setParameters(p)
+    for (const c of [...calls]) {
+      // em destaque, a janela escolhida leva a banda toda e as outras ficam no mínimo (continuam indo, pra troca ser instantânea);
+      // no mosaico, as janelas dividem o teto, senão 3 janelas gastariam 3× o que está escrito no seletor
+      const parked = c.metadata.kind === 'screen' && focus && c.metadata.id !== focus
+      const max =
+        c.metadata.kind !== 'screen' ? 2_000_000
+        : parked ? 150_000
+        : focus ? bitrate
+        : bitrate / Math.max(screens().length, 1)
+      for (const s of c.peerConnection?.getSenders() ?? []) {
+        if (s.track?.kind !== 'video') continue
+        const p = s.getParameters()
+        if (!p.encodings?.[0]) continue
+        p.encodings[0].maxBitrate = max
+        // parada: em 150 kbps o 1080p sairia a um quadro a cada vários segundos, e a troca de destaque
+        // mostraria um quadro preto. Em 1/4 da resolução, 150 kbps dão imagem de verdade.
+        p.encodings[0].scaleResolutionDownBy = parked ? 4 : 1
+        // sem isto o navegador escolhe sozinho: com a dica 'motion' ele segura os 60 fps e derruba a
+        // resolução — é exatamente o "1080p que parece 480p". Preferimos perder quadros a perder nitidez.
+        p.degradationPreference = 'maintain-resolution'
+        await s.setParameters(p).catch(() => {})
+      }
     }
   }
   const call = (id, to) => {
@@ -116,7 +168,26 @@ if (isHost) {
     const c = peer.call(to, stream, { metadata: { id, kind } })
     calls.push(c)
     const pc = c.peerConnection
-    pc.addEventListener('connectionstatechange', () => pc.connectionState === 'connected' && setBitrate(c))
+    pc.addEventListener('connectionstatechange', () => {
+      if (pc.connectionState === 'connected') return tune()
+      // chamada morta segue com o codificador ligado pra ninguém: é o que vai comendo CPU e upload
+      if (['failed', 'closed'].includes(pc.connectionState)) hangUp(c)
+    })
+  }
+  const hangUp = c => {
+    if (!calls.includes(c)) return
+    calls = calls.filter(x => x !== c)
+    c.close()
+    tune()
+  }
+  // o 'close' do PeerJS não é confiável e cada espectador que volta entra com um id novo: sem isto os mortos
+  // ficam em viewers/calls pra sempre, o host segue codificando pra eles e a transmissão vai ficando lenta.
+  const forget = conn => {
+    if (!conns.delete(conn)) return
+    viewers.delete(conn.peer)
+    calls.filter(c => c.peer === conn.peer).forEach(hangUp)
+    conn.close() // reentra aqui, mas o conns.delete acima já fez a saída antecipada
+    count()
   }
   const drop = id => {
     shares.get(id)?.stream.getTracks().forEach(t => t.stop())
@@ -133,7 +204,7 @@ if (isHost) {
       $('camBtn').ariaPressed = 'false'
     }
     syncAdd()
-    calls.filter(c => c.metadata.kind === 'screen').forEach(setBitrate)
+    tune()
   }
   // botão de adicionar: aparece só enquanto há janela no ar, e mostra quantas são
   const syncAdd = () => {
@@ -155,13 +226,14 @@ if (isHost) {
     if (kind === 'cam') {
       $('cam').srcObject = stream
       $('cam').hidden = false
+      play($('cam'))
     } else {
       tile(id, stream, 'Clique para destacar esta janela para todos')
     }
     $(kind + 'Btn').ariaPressed = 'true'
     syncAdd()
     viewers.forEach(to => call(id, to))
-    calls.filter(c => c.metadata.kind === 'screen').forEach(setBitrate)
+    tune()
   }
   // só o apresentador decide o destaque; quem assiste recebe e obedece
   const setFocus = id => {
@@ -172,7 +244,7 @@ if (isHost) {
       const v = $('stage').querySelector(`[data-id="${i}"]`)
       if (v) v.title = i === focus ? 'Clique para voltar ao mosaico' : 'Clique para destacar esta janela para todos'
     })
-    calls.filter(c => c.metadata.kind === 'screen').forEach(setBitrate)
+    tune()
   }
   onTile = id => setFocus(focus === id ? null : id)
 
@@ -183,7 +255,10 @@ if (isHost) {
   }
 
   peer.on('open', count)
-  peer.on('error', e => status(e.type === 'unavailable-id' ? 'Já tem alguém transmitindo nesta sala' : 'Erro: ' + e.type, 'err'))
+  peer.on('error', e => {
+    if (e.type === 'peer-unavailable') return // espectador que já tinha saído; o forget() cuida do resto
+    status(e.type === 'unavailable-id' ? 'Já tem alguém transmitindo nesta sala' : 'Erro: ' + e.type, 'err')
+  })
   peer.on('connection', conn => {
     conns.add(conn)
     conn.on('open', () => {
@@ -191,11 +266,11 @@ if (isHost) {
       count()
       shares.forEach((_, id) => call(id, conn.peer))
       conn.send({ focus }) // quem chega no meio já entra no estado certo
+      // mesmo motivo do lado de quem assiste: o estado do WebRTC avisa em segundos, o 'close' pode nunca vir
+      const pc = conn.peerConnection
+      pc.addEventListener('connectionstatechange', () => ['disconnected', 'failed', 'closed'].includes(pc.connectionState) && forget(conn))
     })
-    conn.on('close', () => {
-      conns.delete(conn)
-      viewers.delete(conn.peer) && count()
-    })
+    conn.on('close', () => forget(conn))
   })
   // cancelar o seletor do navegador não é erro
   const run = p => Promise.resolve(p).catch(e => e.name !== 'NotAllowedError' && status(e.message, 'err'))
@@ -210,7 +285,7 @@ if (isHost) {
       track.contentHint = hint()
       track.applyConstraints(screenVideo()).catch(e => status(e.message, 'err'))
     }
-    calls.filter(c => c.metadata.kind === 'screen').forEach(setBitrate)
+    tune()
   }
   $('shareUrl').value = `${publicUrl}/?room=${room}`
   $('copy').onclick = async () => {
@@ -246,7 +321,10 @@ if (isHost) {
   const remove = id => {
     if (!live.has(id)) return
     live.delete(id)
-    if (id === 'cam') return ($('cam').hidden = true)
+    if (id === 'cam') {
+      $('cam').srcObject = null
+      return ($('cam').hidden = true)
+    }
     untile(id)
     if (mine === id) mine = null
     applySolo()
@@ -257,6 +335,7 @@ if (isHost) {
     applySolo()
   }
   const connect = () => {
+    current?.close() // a tentativa anterior ficava aberta a cada retry: PeerConnection vazada nos dois lados
     const conn = (current = peer.connect(hostId))
     // rede bloqueada: o ICE emite 'error' (sem 'close') ou fica preso em 'checking' pra sempre, então tem prazo
     conn.on('error', blocked)
@@ -292,6 +371,7 @@ if (isHost) {
       if (kind === 'cam') {
         $('cam').srcObject = s
         $('cam').hidden = false
+        play($('cam'))
       } else {
         tile(id, s)
         applySolo()

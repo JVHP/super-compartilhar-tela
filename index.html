@@ -52,6 +52,11 @@
     main:not(:has(#stage video)) #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border: 0; border-radius: 0; box-shadow: none }
     #cam { position: absolute; right: 16px; bottom: 16px; width: min(28%, 320px); aspect-ratio: 16 / 9; object-fit: cover; background: #000; border: 2px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .5) }
 
+    /* o navegador só libera áudio depois de um clique da pessoa: até então o vídeo roda mudo */
+    .sound { position: absolute; left: 16px; bottom: 16px; z-index: 1; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 600 }
+    .sound:hover { background: var(--brand-hi) }
+    main:not(:has(video:not([hidden]))) .sound { display: none }
+
     .cta, .ctl { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 8px; font-weight: 600; transition: background .15s }
     .cta { background: var(--brand); color: #fff }
     .cta:hover { background: var(--brand-hi) }
@@ -83,6 +88,7 @@
     <symbol id="i-cam" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M12 7v6M9 10h6"/></symbol>
     <symbol id="i-hd" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9v6M10 9v6M6 12h4M14 9v6h1.5a3 3 0 0 0 0-6z"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 9.5a3.5 3.5 0 0 1 0 5M19.1 6.4a8 8 0 0 1 0 11.2"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
   </svg>
 
@@ -103,6 +109,7 @@
     </div>
     <div id="stage"></div>
     <video id="cam" autoplay playsinline hidden></video>
+    <button id="sound" class="sound only-viewer"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg>Ativar som</button>
   </main>
 
   <footer class="only-host">

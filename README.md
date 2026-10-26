@@ -38,6 +38,8 @@ Cada janela é um stream próprio (sem canvas, sem recompressão) e o mosaico é
 
 - **Apresentador**: clica numa janela para **destacar para todos**; clica de novo para voltar ao mosaico. A janela em destaque fica com a banda toda e as outras caem para 150 kbps, continuando no ar para a troca ser instantânea.
 - **Quem assiste**: no mosaico, clica em qualquer janela para maximizar **só para si**. Durante um destaque do apresentador, a escolha dele manda; ao sair do destaque, cada um volta ao que tinha escolhido.
+- **Som**: o navegador não deixa um vídeo começar com áudio sozinho, então quem assiste entra mudo e clica em **Ativar som** uma vez. Sem isso o `play()` falhava e a tela ficava preta.
+- O apresentador vê no cabeçalho a resolução, os fps e os Mbps que estão realmente saindo, e um aviso quando o gargalo é a banda ou a CPU.
 - Fechar uma janela no navegador tira ela do ar nos dois lados; o aviso vai pelo canal de dados, porque o `close` da chamada não é confiável.
 
 Não dá para seguir automaticamente a janela que está em foco no sistema: o navegador não tem acesso a essa informação.
