@@ -1,6 +1,7 @@
 # Super Compartilhar Tela
 
 Transmite tela (com áudio do sistema) e câmera, via WebRTC P2P, para quem estiver no canal de voz do Discord.
+Até 4 pessoas podem transmitir ao mesmo tempo na mesma sala, e elas veem umas às outras.
 
 - **Quem transmite** usa o navegador (Chrome/Edge): Discord não libera captura de tela dentro de Activities.
 - **Quem assiste** abre a Activity no canal de voz (ou o link no navegador).
@@ -32,17 +33,31 @@ Conferir: `https://SEU-PROJETO.vercel.app/api/turn` tem que devolver uma lista c
 3. Clique **Compartilhar tela** e escolha uma janela. Depois **Adicionar janela** para incluir outras — só as escolhidas vão ao ar.
 4. A qualidade pode ser trocada durante a transmissão. As janelas dividem o teto de Mbps escolhido.
 
+### Vários transmitindo ao mesmo tempo
+
+Cada transmissor ocupa um **slot** numerado da sala (`sct-<sala>-1` até `-4`). Não existe registro de quem está na sala — o `listAllPeers` do PeerJS é `@deprecated` e o servidor público só libera sob pedido —, então o próprio id é a descoberta: quem vai transmitir tenta os slots em ordem e fica no primeiro livre; quem assiste liga em todos e trata slot vazio como "ninguém aqui".
+
+- Quem chega depois do 4º entra só assistindo, com o aviso no cabeçalho.
+- Quem está transmitindo também assiste: a tela dos outros entra no mesmo mosaico.
+- Transmissor que entra avisa os outros na hora (liga neles, e eles ligam de volta). A sondagem dos slots vazios vai afrouxando até 8 s, pra não martelar o servidor público.
+- Slot de quem sai fica livre e o próximo ocupa.
+
+**Cuidado com a banda:** em malha, cada transmissor sobe `bitrate × pessoas assistindo`, e agora são vários subindo. A 720p30 (2,5 Mbps) dá pra ter 2 transmitindo e 3 assistindo tranquilo; a 1080p60 (8 Mbps) isso são 24 Mbps de upload **de cada um**. O termômetro no cabeçalho avisa com `limitado por banda`. Acima disso, o caminho é um SFU (Cloudflare Realtime), não ajuste de malha.
+
 ### Várias janelas, destaque e mosaico
 
 Cada janela é um stream próprio (sem canvas, sem recompressão) e o mosaico é montado com CSS em quem assiste.
 
-- **Apresentador**: clica numa janela para **destacar para todos**; clica de novo para voltar ao mosaico. A janela em destaque fica com a banda toda e as outras caem para 150 kbps, continuando no ar para a troca ser instantânea.
-- **Quem assiste**: no mosaico, clica em qualquer janela para maximizar **só para si**. Durante um destaque do apresentador, a escolha dele manda; ao sair do destaque, cada um volta ao que tinha escolhido.
+- **Apresentador**: clica numa janela para **destacar**; clica de novo para voltar. O destaque vale só para as janelas dele — as dos outros transmissores continuam no palco. A janela em destaque fica com a banda toda e as outras caem para 150 kbps em 1/4 da resolução, continuando no ar para a troca ser instantânea.
+- **Quem assiste**: clica em qualquer janela para maximizar **só para si**, inclusive durante o destaque de um apresentador.
+- **Câmera**: a sua fica no canto, como auto-visualização. A dos outros entra como mais um quadro do mosaico — com vários transmitindo, o canto não teria dono único.
 - **Som**: o navegador não deixa um vídeo começar com áudio sozinho, então quem assiste entra mudo e clica em **Ativar som** uma vez. Sem isso o `play()` falhava e a tela ficava preta.
 - O apresentador vê no cabeçalho a resolução, os fps e os Mbps que estão realmente saindo, e um aviso quando o gargalo é a banda ou a CPU.
 - Fechar uma janela no navegador tira ela do ar nos dois lados; o aviso vai pelo canal de dados, porque o `close` da chamada não é confiável.
 
 Não dá para seguir automaticamente a janela que está em foco no sistema: o navegador não tem acesso a essa informação.
+
+Se o servidor de sinalização recusar a conexão (o público recusa quando está cheio), a página avisa e fica tentando sozinha — não precisa recarregar.
 
 Enquanto a app não é distribuída, só você e membros do Team da app podem iniciar a Activity.
 

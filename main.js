@@ -42,14 +42,85 @@ const turn = await fetch('/api/turn', { signal: AbortSignal.timeout(5000) })
   .then(r => (r.ok ? r.json() : []))
   .catch(() => [])
 const peerOpts = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, ...turn] } }
-const hostId = 'sct-' + room
+
+// Vários podem transmitir na mesma sala, cada um num slot numerado. O id é a própria descoberta:
+// não dá pra perguntar ao servidor quem está na sala (listAllPeers é @deprecated e o servidor
+// público exige liberação manual), então quem transmite tenta 1, 2, 3, 4 e fica no primeiro livre.
+const SLOTS = 4
+const slots = Array.from({ length: SLOTS }, (_, i) => `sct-${room}-${i + 1}`)
+// ID-TAKEN destrói a instância do PeerJS, por isso cada tentativa precisa de um Peer novo.
+// Só o 'open' vale como slot conquistado: aceitar timeout ou erro de rede como sucesso fazia
+// quem chegou depois virar "transmissor" num slot que não era dele, mudo pra sala inteira.
+// O prazo existe porque este await trava o arquivo todo: servidor mudo não pode virar tela branca.
+const claim = id =>
+  new Promise(r => {
+    const p = id ? new Peer(id, peerOpts) : new Peer(peerOpts)
+    let done = false
+    const end = why => {
+      if (done) return
+      done = true
+      if (why) p.destroy() // não deixa um peer meio-morto segurando socket
+      r({ peer: why ? null : p, why })
+    }
+    p.once('open', () => end(null))
+    p.once('error', e => end(e.type === 'unavailable-id' ? 'taken' : e.type))
+    setTimeout(() => end('timeout'), 8000)
+  })
+// Tenta virar transmissor (primeiro slot livre) e, não achando, entra como quem assiste.
+// Se o servidor de sinalização recusar — o público recusa quando está cheio —, insiste: sem peer
+// a página não faz nada, e mandar a pessoa apertar F5 seria pior do que esperar.
+let peer, broadcasting
+for (let wait = 2000; !peer; wait = Math.min(wait * 2, 20000)) {
+  let why = null
+  // slot ocupado: tenta o próximo. Qualquer outro motivo é rede, e insistir nos outros
+  // slots só repetiria o mesmo erro quatro vezes — melhor cair no retry lá embaixo.
+  if (isHost)
+    for (const id of slots) {
+      ;({ peer, why } = await claim(id))
+      if (peer || why !== 'taken') break
+    }
+  broadcasting = !!peer
+  if (!peer && (why === 'taken' || !isHost)) ({ peer, why } = await claim())
+  if (peer) break
+  status(`Sem resposta do servidor de sinalização (${why}); tentando de novo…`, 'err')
+  await new Promise(r => setTimeout(r, wait))
+}
+const me = peer.id
+// quem pediu pra transmitir e não conseguiu precisa continuar vendo o motivo: um status solto aqui
+// seria apagado pelo primeiro report(), e a pessoa ficaria só assistindo sem saber por quê
+let note = ''
+if (isHost && !broadcasting) {
+  document.body.classList.replace('host', 'viewer')
+  note = ` · a sala já tem ${SLOTS} transmitindo`
+}
+
+// id de janela é "dono/local" (ex.: "sct-abc-1/screen2"): sem o dono, o screen1 de um
+// transmissor seria a mesma chave que o screen1 do outro, no palco e nos avisos.
+const owner = id => id.slice(0, id.indexOf('/'))
+
+const live = new Map() // id -> stream que estou recebendo, pra saber o que limpar
+const focusOf = new Map() // dono -> janela que ele destacou; cada um manda só nas próprias
+const links = new Map() // slot -> { conn, again }: uma ligação de dados por transmissor possível
+const backoff = new Map() // slot -> quanto esperar antes de sondar de novo
+const viewers = new Set() // quem está me assistindo (só enche se eu transmitir)
+let mine = null // maximizar local: manda em tudo, mas só pra mim
+let gauge = ''
+let sound = false
+let setFocus = () => {}
+
+const report = () => {
+  if (!broadcasting) {
+    const on = [...links.values()].some(l => l.conn.open)
+    return status(`${on ? 'Conectado' : 'Aguardando'}${note}`, note ? 'err' : on ? 'ok' : '')
+  }
+  status(`${viewers.size} ${viewers.size === 1 ? 'pessoa' : 'pessoas'} assistindo${gauge}`, 'ok')
+}
 
 // Autoplay COM SOM é bloqueado pelo navegador: o play() falha e quem assiste fica com a tela preta.
 // Era intermitente porque o getDisplayMedia só devolve faixa de áudio em alguns tipos de captura —
 // com áudio, bloqueado; sem áudio, passava. Então todo vídeo entra mudo e o som liga num clique.
-let sound = false
 const play = v => {
-  v.muted = isHost || !sound // o host nunca ouve a própria tela: microfonia
+  v.muted = v.dataset.own === '1' || !sound // a própria tela sempre muda: microfonia
   v.play().catch(() => {}) // play() explícito: o atributo autoplay sozinho não garante nada
 }
 $('sound').onclick = () => {
@@ -58,68 +129,170 @@ $('sound').onclick = () => {
   $('sound').hidden = true
 }
 
-// cada janela compartilhada é um vídeo no mosaico; a câmera fica por cima, num canto
-let onTile = () => {} // o que o clique num vídeo faz: destacar pra todos (host) ou maximizar só pra mim (espectador)
-const tile = (id, stream, title) => {
+// cada janela compartilhada é um vídeo no mosaico; a câmera própria fica por cima, num canto.
+// Câmera de outra pessoa entra como tile: com dois transmissores o canto não teria dono único.
+const tile = (id, stream, own) => {
   let v = $('stage').querySelector(`[data-id="${id}"]`)
   if (!v) {
     v = Object.assign(document.createElement('video'), { autoplay: true, playsInline: true })
     v.dataset.id = id
+    if (own) v.dataset.own = '1'
     v.onclick = () => onTile(id)
     $('stage').append(v)
   }
-  v.title = title ?? ''
   v.srcObject = stream
   play(v)
-  layout()
+  // só oferece o botão se há som pra liberar: captura de janela costuma vir sem faixa de áudio
+  if (!own && !sound && stream.getAudioTracks().length) $('sound').hidden = false
+  relayout()
 }
 const untile = id => {
   $('stage').querySelector(`[data-id="${id}"]`)?.remove()
-  layout()
+  relayout()
 }
-// solo = uma janela ocupando o palco; o resto continua chegando, só não aparece
-const solo = id => {
+const titleOf = (id, own) =>
+  own ? (focusOf.get(me) === id ? 'Clique para tirar o destaque' : 'Clique para destacar esta janela para quem assiste')
+  : id === mine ? 'Clique para voltar ao mosaico'
+  : 'Clique para maximizar só pra você'
+// quem maximizou local manda em tudo; senão, cada dono esconde as janelas que ele mesmo não destacou.
+// O que some continua chegando (a 150 kbps), pra troca de destaque ser instantânea.
+const relayout = () => {
   const stage = $('stage')
-  stage.querySelectorAll('video').forEach(v => v.classList.toggle('solo', v.dataset.id === id))
-  stage.classList.toggle('has-solo', !!stage.querySelector('.solo'))
-  layout()
+  let n = 0
+  for (const v of stage.querySelectorAll('video')) {
+    const id = v.dataset.id
+    const f = focusOf.get(owner(id))
+    v.hidden = mine ? id !== mine : !!f && f !== id
+    v.classList.toggle('solo', id === mine)
+    v.title = titleOf(id, v.dataset.own === '1')
+    if (!v.hidden) n++
+  }
+  stage.classList.toggle('has-solo', !!mine)
+  stage.style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(n)) || 1}, 1fr)`
 }
-const layout = () => {
-  const n = $('stage').childElementCount
-  $('stage').style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(n)) || 1}, 1fr)`
+const onTile = id => {
+  if (owner(id) === me) return setFocus(focusOf.get(me) === id ? null : id) // minha janela: destaco pra quem assiste
+  mine = mine === id ? null : id // janela de outra pessoa: maximizo só pra mim
+  relayout()
 }
 
-if (isHost) {
-  // ponytail: P2P em malha, o upload do host = bitrate × pessoas; acima de ~5 pessoas trocar por um SFU (LiveKit)
+// ---------- papel de quem assiste: vale pra todo mundo, inclusive pra quem transmite ----------
+// é por aqui que dois transmissores se veem — cada um liga nos slots dos outros
+
+const remove = id => {
+  if (!live.delete(id)) return
+  untile(id)
+  if (mine === id) mine = null
+}
+const forgetPeer = p => {
+  for (const id of [...live.keys()]) if (owner(id) === p) remove(id)
+  focusOf.delete(p)
+  relayout()
+  report()
+}
+const dial = to => {
+  if (to === me) return
+  // tira a antiga de links ANTES de fechar: o 'close' dela é síncrono e cairia no again(),
+  // que agendaria um dial() extra pra depois derrubar justamente a ligação nova
+  const old = links.get(to)
+  links.delete(to)
+  old?.conn.close()
+  const conn = peer.connect(to)
+  const again = () => {
+    if (links.get(to)?.conn !== conn) return // já existe tentativa mais nova
+    links.delete(to)
+    conn.close()
+    forgetPeer(to)
+    // slot vazio é o caso normal (ninguém transmitindo ali), então a sondagem vai afrouxando em vez
+    // de martelar o servidor público a cada 5 s × 4 slots × cada pessoa na sala
+    const wait = Math.min((backoff.get(to) ?? 1500) * 1.8, 8000)
+    backoff.set(to, wait)
+    setTimeout(() => dial(to), wait)
+  }
+  links.set(to, { conn, again })
+  conn.on('error', again)
+  // rede bloqueada: o ICE emite 'error' (sem 'close') ou fica preso em 'checking' pra sempre, então tem prazo
+  setTimeout(() => links.get(to)?.conn === conn && !conn.open && again(), 15000)
+  conn.on('data', d => {
+    if (!d || typeof d !== 'object') return
+    if ('gone' in d) {
+      remove(d.gone)
+      relayout()
+    }
+    if ('focus' in d) {
+      d.focus ? focusOf.set(to, d.focus) : focusOf.delete(to)
+      // eu tinha maximizado uma janela que o dono acabou de parar: o maximizar perdeu o sentido
+      if (mine && owner(mine) === to && d.focus && d.focus !== mine) mine = null
+      relayout()
+    }
+  })
+  conn.on('open', () => {
+    backoff.delete(to) // conectou: se cair, volta a tentar rápido
+    report()
+    // o 'close' do PeerJS demora (ou nunca vem) quando o outro lado cai; o estado do WebRTC avisa em segundos
+    const pc = conn.peerConnection
+    pc.addEventListener('connectionstatechange', () => ['disconnected', 'failed'].includes(pc.connectionState) && conn.close())
+  })
+  conn.on('close', again)
+}
+peer.on('call', c => {
+  const { id } = c.metadata
+  c.answer()
+  c.on('stream', s => {
+    live.set(id, s)
+    tile(id, s, false)
+  })
+  c.on('close', () => {
+    if (live.get(id) !== c.remoteStream) return
+    remove(id)
+    relayout()
+  })
+  c.on('error', () => status('O vídeo não chegou: a rede bloqueou', 'err'))
+})
+peer.on('error', e => {
+  if (e.type === 'peer-unavailable') {
+    // slot vazio. O PeerJS avisa no Peer, não na conexão, e só dá o id na mensagem:
+    // "Could not connect to peer <id>". Se não casar com nenhum slot, é espectador que saiu.
+    const to = slots.find(s => e.message.includes(s))
+    return void links.get(to)?.again()
+  }
+  status('Erro: ' + e.type, 'err')
+})
+slots.forEach((s, i) => setTimeout(() => dial(s), i * 300)) // escalonado pra não sair tudo de uma vez
+if (!broadcasting) $('go').onclick = () => openLink(`${publicUrl}/?room=${room}&host`)
+report()
+
+// ---------- papel de quem transmite: só pra quem ocupou um slot ----------
+
+if (broadcasting) {
+  // ponytail: P2P em malha, o upload de cada um = bitrate × pessoas, e agora são vários subindo;
+  // acima de ~3 assistindo por transmissor trocar por um SFU (Cloudflare Realtime)
   const shares = new Map() // id -> { stream, kind }: uma entrada por janela, mais a câmera
-  const viewers = new Set()
-  const conns = new Set() // canais de dados: por onde o foco é avisado a quem assiste
+  const conns = new Set() // canais de dados de quem me assiste: por onde o destaque é avisado
   let calls = []
   let next = 1
-  let focus = null // janela em destaque para todos; null = mosaico
-  const peer = new Peer(hostId, peerOpts)
-  let gauge = ''
-  const count = () => status(`${viewers.size} ${viewers.size === 1 ? 'pessoa' : 'pessoas'} assistindo${gauge}`, 'ok')
+  const myFocus = () => focusOf.get(me) ?? null
   const screens = () => [...shares].filter(([, s]) => s.kind === 'screen')
   // termômetro: sem número, "ficou ruim" não dá pra investigar. qualityLimitationReason diz na hora
   // se o gargalo é banda ou CPU, e a resolução mostra quando o 1080p está saindo em 540p.
   let last
   setInterval(async () => {
-    const c = calls.find(c => c.metadata.kind === 'screen' && (!focus || c.metadata.id === focus))
-    const report = c && (await c.peerConnection?.getStats().catch(() => null))
+    const f = myFocus()
+    const c = calls.find(c => c.metadata.kind === 'screen' && (!f || c.metadata.id === f))
+    const report_ = c && (await c.peerConnection?.getStats().catch(() => null))
     let s
-    report?.forEach(r => r.type === 'outbound-rtp' && r.kind === 'video' && (s = r))
+    report_?.forEach(r => r.type === 'outbound-rtp' && r.kind === 'video' && (s = r))
     if (!s?.frameHeight) {
       if (!gauge) return
       gauge = ''
-      return count()
+      return report()
     }
     const prev = last
     last = s
     const mbps = prev?.ssrc === s.ssrc && s.timestamp > prev.timestamp ? ((s.bytesSent - prev.bytesSent) * 8) / (s.timestamp - prev.timestamp) / 1e3 : 0
     const why = { cpu: 'CPU', bandwidth: 'banda' }[s.qualityLimitationReason]
     gauge = ` · ${s.frameWidth}×${s.frameHeight} ${Math.round(s.framesPerSecond || 0)}fps ${mbps.toFixed(1)} Mbps${why ? ` · limitado por ${why}` : ''}`
-    count()
+    report()
   }, 2000)
 
   const quality = () => {
@@ -139,14 +312,15 @@ if (isHost) {
   const tune = () => (queue = queue.then(apply, apply))
   const apply = async () => {
     const { bitrate } = quality()
+    const f = myFocus()
     for (const c of [...calls]) {
       // em destaque, a janela escolhida leva a banda toda e as outras ficam no mínimo (continuam indo, pra troca ser instantânea);
       // no mosaico, as janelas dividem o teto, senão 3 janelas gastariam 3× o que está escrito no seletor
-      const parked = c.metadata.kind === 'screen' && focus && c.metadata.id !== focus
+      const parked = c.metadata.kind === 'screen' && f && c.metadata.id !== f
       const max =
         c.metadata.kind !== 'screen' ? 2_000_000
         : parked ? 150_000
-        : focus ? bitrate
+        : f ? bitrate
         : bitrate / Math.max(screens().length, 1)
       for (const s of c.peerConnection?.getSenders() ?? []) {
         if (s.track?.kind !== 'video') continue
@@ -187,7 +361,7 @@ if (isHost) {
     viewers.delete(conn.peer)
     calls.filter(c => c.peer === conn.peer).forEach(hangUp)
     conn.close() // reentra aqui, mas o conns.delete acima já fez a saída antecipada
-    count()
+    report()
   }
   const drop = id => {
     shares.get(id)?.stream.getTracks().forEach(t => t.stop())
@@ -197,8 +371,8 @@ if (isHost) {
     untile(id)
     // avisa na mão: o 'close' da chamada não chega de forma confiável e o quadro ficaria congelado lá
     conns.forEach(c => c.open && c.send({ gone: id }))
-    if (id === focus) setFocus(null) // a janela em destaque sumiu: todo mundo volta pro mosaico
-    if (id === 'cam') {
+    if (myFocus() === id) setFocus(null) // a janela em destaque sumiu: todo mundo volta pro mosaico
+    if (id.endsWith('/cam')) {
       $('cam').srcObject = null
       $('cam').hidden = true
       $('camBtn').ariaPressed = 'false'
@@ -218,7 +392,7 @@ if (isHost) {
       kind === 'screen'
         ? await navigator.mediaDevices.getDisplayMedia({ video: screenVideo(), audio: true })
         : await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } })
-    const id = kind === 'cam' ? 'cam' : 'screen' + next++
+    const id = `${me}/${kind === 'cam' ? 'cam' : 'screen' + next++}`
     shares.set(id, { stream, kind })
     const track = stream.getVideoTracks()[0]
     track.contentHint = hint()
@@ -228,44 +402,39 @@ if (isHost) {
       $('cam').hidden = false
       play($('cam'))
     } else {
-      tile(id, stream, 'Clique para destacar esta janela para todos')
+      tile(id, stream, true)
     }
     $(kind + 'Btn').ariaPressed = 'true'
     syncAdd()
     viewers.forEach(to => call(id, to))
     tune()
   }
-  // só o apresentador decide o destaque; quem assiste recebe e obedece
-  const setFocus = id => {
-    focus = id
-    solo(id)
-    conns.forEach(c => c.open && c.send({ focus }))
-    shares.forEach((_, i) => {
-      const v = $('stage').querySelector(`[data-id="${i}"]`)
-      if (v) v.title = i === focus ? 'Clique para voltar ao mosaico' : 'Clique para destacar esta janela para todos'
-    })
+  // cada transmissor decide o destaque das próprias janelas; as dos outros seguem no palco
+  setFocus = id => {
+    id ? focusOf.set(me, id) : focusOf.delete(me)
+    conns.forEach(c => c.open && c.send({ focus: id ?? null }))
+    relayout()
     tune()
   }
-  onTile = id => setFocus(focus === id ? null : id)
 
   const toggle = kind => {
-    const mine = [...shares].filter(([, s]) => s.kind === kind)
-    if (!mine.length) return share(kind)
-    mine.forEach(([id]) => drop(id))
+    const ours = [...shares].filter(([, s]) => s.kind === kind)
+    if (!ours.length) return share(kind)
+    ours.forEach(([id]) => drop(id))
   }
 
-  peer.on('open', count)
-  peer.on('error', e => {
-    if (e.type === 'peer-unavailable') return // espectador que já tinha saído; o forget() cuida do resto
-    status(e.type === 'unavailable-id' ? 'Já tem alguém transmitindo nesta sala' : 'Erro: ' + e.type, 'err')
-  })
+  // quem me assiste abre uma ligação pra cá; outro transmissor abre nos dois sentidos
+  // (ele me assiste, eu assisto ele), cada uma levando os avisos do seu dono
   peer.on('connection', conn => {
     conns.add(conn)
     conn.on('open', () => {
       viewers.add(conn.peer)
-      count()
+      // quem ligou é outro transmissor: ligo de volta na hora. Sem isto eu só veria a tela dele
+      // na próxima sondagem do slot, que é lenta de propósito.
+      if (slots.includes(conn.peer) && !links.get(conn.peer)?.conn.open) dial(conn.peer)
+      report()
       shares.forEach((_, id) => call(id, conn.peer))
-      conn.send({ focus }) // quem chega no meio já entra no estado certo
+      conn.send({ focus: myFocus() }) // quem chega no meio já entra no estado certo
       // mesmo motivo do lado de quem assiste: o estado do WebRTC avisa em segundos, o 'close' pode nunca vir
       const pc = conn.peerConnection
       pc.addEventListener('connectionstatechange', () => ['disconnected', 'failed', 'closed'].includes(pc.connectionState) && forget(conn))
@@ -293,93 +462,4 @@ if (isHost) {
     $('copy').lastChild.textContent = 'Copiado!'
     setTimeout(() => ($('copy').lastChild.textContent = 'Copiar link'), 1500)
   }
-} else {
-  const peer = new Peer(peerOpts)
-  const live = new Map() // id -> MediaStream recebido, pra saber o que limpar
-  let timer, current
-  let imposed = null // destaque mandado pelo apresentador: manda em todo mundo
-  let mine = null // maximizar local, só vale no mosaico
-  const applySolo = () => {
-    solo(imposed ?? mine)
-    $('stage')
-      .querySelectorAll('video')
-      .forEach(v => (v.title = imposed ? 'Em destaque pelo apresentador' : v.dataset.id === mine ? 'Clique para voltar ao mosaico' : 'Clique para maximizar só pra você'))
-  }
-  onTile = id => {
-    if (imposed) return // no destaque do apresentador não tem o que escolher
-    mine = mine === id ? null : id
-    applySolo()
-  }
-  const retry = () => {
-    clearTimeout(timer)
-    timer = setTimeout(connect, 3000)
-  }
-  const blocked = () => {
-    status('Não deu pra conectar em quem transmite: a rede bloqueou', 'err')
-    retry()
-  }
-  const remove = id => {
-    if (!live.has(id)) return
-    live.delete(id)
-    if (id === 'cam') {
-      $('cam').srcObject = null
-      return ($('cam').hidden = true)
-    }
-    untile(id)
-    if (mine === id) mine = null
-    applySolo()
-  }
-  const clear = () => {
-    ;[...live.keys()].forEach(remove)
-    imposed = mine = null
-    applySolo()
-  }
-  const connect = () => {
-    current?.close() // a tentativa anterior ficava aberta a cada retry: PeerConnection vazada nos dois lados
-    const conn = (current = peer.connect(hostId))
-    // rede bloqueada: o ICE emite 'error' (sem 'close') ou fica preso em 'checking' pra sempre, então tem prazo
-    conn.on('error', blocked)
-    setTimeout(() => conn === current && !conn.open && (conn.close(), blocked()), 15000)
-    conn.on('data', d => {
-      if (!d || typeof d !== 'object') return
-      if ('gone' in d) remove(d.gone)
-      if ('focus' in d) {
-        imposed = d.focus
-        applySolo()
-      }
-    })
-    conn.on('open', () => {
-      status('Conectado', 'ok')
-      // o 'close' do PeerJS demora (ou nunca vem) quando o host cai; o estado do WebRTC avisa em segundos
-      const pc = conn.peerConnection
-      pc.addEventListener('connectionstatechange', () => ['disconnected', 'failed'].includes(pc.connectionState) && conn.close())
-    })
-    conn.on('close', () => {
-      status('Aguardando')
-      clear()
-      retry()
-    })
-  }
-
-  peer.on('open', connect)
-  peer.on('error', e => (e.type === 'peer-unavailable' ? retry() : status('Erro: ' + e.type, 'err')))
-  peer.on('call', c => {
-    const { id, kind } = c.metadata
-    c.answer()
-    c.on('stream', s => {
-      live.set(id, s)
-      if (kind === 'cam') {
-        $('cam').srcObject = s
-        $('cam').hidden = false
-        play($('cam'))
-      } else {
-        tile(id, s)
-        applySolo()
-      }
-    })
-    c.on('close', () => live.get(id) === c.remoteStream && remove(id))
-    c.on('error', () => status('O vídeo não chegou: a rede bloqueou', 'err'))
-  })
-  status('Aguardando')
-  $('go').onclick = () => openLink(`${publicUrl}/?room=${room}&host`)
 }
