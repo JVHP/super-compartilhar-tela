@@ -79,17 +79,18 @@
     .share input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--muted); font: 13px ui-monospace, monospace }
     .share button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; background: var(--raised); font-size: 13px }
     .share button:hover { background: var(--raised-hi) }
-    @media (max-width: 560px) { .brand b, .ver { display: none } .ctl { padding: 10px 14px } }
+    @media (max-width: 560px) { .brand b, .ver { display: none } .ctl { padding: 10px 14px } .gta body::before, .gta body::after { background-size: auto 30vh } }
 
     /* tema de temporada "Vice City" (GTA 6): ligado pelo script no fim do <head>, expira sozinho em 1/12/2026 */
     .gta { --bg: #170a2b; --panel: #251041; --raised: #36185c; --raised-hi: #4a2178; --line: #4b2a74; --text: #fff3e6; --muted: #d2a7e0; --brand: #ff2d7a; --brand-hi: #d81b63; --ok: #13e2a4 }
-    .gta body { background: radial-gradient(120% 90% at 50% 0, #4d1155, var(--bg) 55%) fixed }
+    .gta body { background: linear-gradient(180deg, #2b3a6b, #5b4a8f 18%, #8a5398 38%, #c2607f 55%, #e8835a 72%, #f5a95c 86%, #f8c96e) fixed }
+    .gta .empty { text-shadow: 0 1px 10px rgb(45 12 60 / .55) }
+    .gta .empty p { color: #ffeede }
     .gta .brand .i { color: #ffb13d }
     .gta .brand b { background: linear-gradient(95deg, #ff2d7a, #ffb13d); -webkit-background-clip: text; background-clip: text; color: transparent }
-    .palm { display: none }
-    .gta .palm { display: block; position: fixed; bottom: -6px; z-index: -1; height: min(38vh, 340px); width: auto; fill: #3b1259; pointer-events: none }
-    .gta .palm.r { right: -14px; transform: scaleX(-1) }
-    .gta .palm:not(.r) { left: -14px }
+    .gta body::before, .gta body::after { content: ""; position: fixed; bottom: 0; z-index: -1; width: 56vh; height: 72vh; background: url(/palmeiras-1.webp) no-repeat bottom / auto 72vh; pointer-events: none }
+    .gta body::before { left: 0 }
+    .gta body::after { right: 0; transform: scaleX(-1) }
     .gta main { background: none; box-shadow: inset 0 0 0 1px rgb(255 45 122 / .22), inset 0 0 48px rgb(255 45 122 / .12) }
     .gta .orb { color: #ffb13d; background: radial-gradient(circle, rgb(255 45 122 / .4), rgb(255 177 61 / .08) 70%) }
     .gta .cta, .gta .sound { background: linear-gradient(95deg, #ff2d7a, #ff7a3d) }
@@ -106,12 +107,7 @@
     <symbol id="i-hd" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9v6M10 9v6M6 12h4M14 9v6h1.5a3 3 0 0 0 0-6z"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 9.5a3.5 3.5 0 0 1 0 5M19.1 6.4a8 8 0 0 1 0 11.2"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
-    <symbol id="i-palm" viewBox="0 0 120 200"><path d="M48 200C52 150 50 110 54 64L68 62c0 50 4 92 12 138zM61 60Q28 32 2 42 30 46 60 68zM61 60Q24 52 6 76 32 58 60 70zM61 60Q30 72 22 104 42 70 60 70zM61 60Q54 28 62 4 74 30 68 64zM61 60Q94 32 118 44 90 46 62 68zM61 60Q98 54 112 78 88 60 62 70zM61 60Q92 72 100 104 78 70 62 70z"/><circle cx="55" cy="67" r="4"/><circle cx="67" cy="69" r="4"/><circle cx="60" cy="74" r="3.5"/></symbol>
   </svg>
-
-  <!-- palmeiras de fundo: só entram com o tema (ver .gta .palm no CSS) -->
-  <svg class="palm" viewBox="0 0 120 200" aria-hidden="true"><use href="#i-palm"/></svg>
-  <svg class="palm r" viewBox="0 0 120 200" aria-hidden="true"><use href="#i-palm"/></svg>
 
   <header>
     <div class="brand"><svg class="i" aria-hidden="true"><use href="#i-live"/></svg><b>Super Compartilhar Tela</b><small class="ver" id="ver"></small></div>
