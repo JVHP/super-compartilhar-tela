@@ -8,7 +8,7 @@
     /* neutro de propósito: fundo colorido em volta altera a cor percebida da tela compartilhada */
     :root {
       --bg: #161616; --stage: #0c0c0c; --raised: #2a2a2a; --raised-hi: #383838; --line: #3a3a3a;
-      --text: #f4f2ec; --muted: #aba89f; --brand: #f5c52c; --brand-hi: #ffd95a; --on-brand: #1a1503;
+      --text: #f4f2ec; --muted: #aba89f; --brand: #5865f2; --brand-hi: #4752c4; --on-brand: #fff;
       --ok: #45bd6c; --err: #e5402f; --stop: #c93222; --stop-hi: #ae2819;
       color-scheme: dark;
     }
@@ -29,7 +29,7 @@
     body:has(main video:not([hidden])) .live { display: block }
     .info { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 16px; font-size: 14px }
     #gauge { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
-    #gauge.warn { color: var(--brand) }
+    #gauge.warn { color: #a5adff }
     #status { min-width: 0; display: flex; align-items: center; gap: 8px }
     #status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted) }
     #status[data-state="ok"]::before { background: var(--ok) }
@@ -121,7 +121,7 @@
     @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
 
     /* tema de temporada "Vice City" (GTA 6): ligado pelo script no fim do <head>, expirou em 1/12/2026 */
-    .gta { --bg: #170a2b; --stage: transparent; --raised: #6b2362; --raised-hi: #84306f; --text: #fff3e6; --muted: #ffe3d0; --brand: #ffb13d; --brand-hi: #ffc56b }
+    .gta { --bg: #170a2b; --stage: transparent; --raised: #6b2362; --raised-hi: #84306f; --text: #fff3e6; --muted: #ffe3d0; --brand: #ffb13d; --brand-hi: #ffc56b; --on-brand: #1a1503 }
     .gta body { background: linear-gradient(180deg, #2b3a6b, #5b4a8f 18%, #8a5398 38%, #c2607f 55%, #e8835a 72%, #f5a95c 86%, #f8c96e) fixed }
     .gta body::before, .gta body::after { content: ""; position: fixed; bottom: 0; z-index: -1; width: 56vh; height: 72vh; background: url(/palmeiras-1.webp) no-repeat bottom / auto 72vh; pointer-events: none }
     .gta body::before { left: 0 }
