@@ -30,8 +30,26 @@ Conferir: `https://SEU-PROJETO.vercel.app/api/turn` tem que devolver uma lista c
 
 1. Entre no canal de voz → 🚀 Activities → sua app.
 2. Clique **📡 Transmitir**: abre o navegador na página de host da sala (= canal de voz).
-3. Clique **Compartilhar tela** e escolha uma janela. Depois **Adicionar janela** para incluir outras — só as escolhidas vão ao ar.
+3. Clique **Compartilhar tela** e escolha uma janela (deixe marcada a opção de áudio, se quiser som). Depois **Adicionar janela** para incluir outras — só as escolhidas vão ao ar.
 4. A qualidade pode ser trocada durante a transmissão. As janelas dividem o teto de Mbps escolhido.
+
+### Que som vai junto
+
+O seletor de som, ao lado da qualidade, vale para a próxima janela compartilhada:
+
+| Opção | Janela | Aba | Tela inteira |
+|---|---|---|---|
+| **Som da janela** (padrão) | só o do aplicativo | só o da aba | sem som |
+| **Som do PC todo** | tudo, inclusive as vozes da chamada | só o da aba | tudo, inclusive as vozes |
+| **Sem som** | — | — | — |
+
+- Separar o som por janela exige Chromium 146+ no Windows 11 ou 150+ no macOS 15+. Fora disso o navegador mandaria o som do PC inteiro, então a janela vai **sem som**, com aviso. Uma aba do Chrome funciona em qualquer versão.
+- Com a tela inteira não há como tirar só as vozes: o navegador entrega o som do PC já misturado.
+- O isolamento é por aplicativo, não por janela: compartilhar a própria janela do Discord leva as vozes, e uma janela do Chrome leva o som de todas as abas (inclusive o Discord web). Nesse caso, compartilhe a aba.
+
+### Atalhos
+
+`F` tela cheia · `H` esconder ou fixar as barras · `M` som
 
 ### Vários transmitindo ao mesmo tempo
 
@@ -51,7 +69,7 @@ Cada janela é um stream próprio (sem canvas, sem recompressão) e o mosaico é
 - **Apresentador**: clica numa janela para **destacar**; clica de novo para voltar. O destaque vale só para as janelas dele — as dos outros transmissores continuam no palco. A janela em destaque fica com a banda toda e as outras caem para 150 kbps em 1/4 da resolução, continuando no ar para a troca ser instantânea.
 - **Quem assiste**: clica em qualquer janela para maximizar **só para si**, inclusive durante o destaque de um apresentador.
 - **Câmera**: a sua fica no canto, como auto-visualização. A dos outros entra como mais um quadro do mosaico — com vários transmitindo, o canto não teria dono único.
-- **Som**: o navegador não deixa um vídeo começar com áudio sozinho, então quem assiste entra mudo e clica em **Ativar som** uma vez. Sem isso o `play()` falhava e a tela ficava preta.
+- **Som de quem assiste**: o navegador não deixa um vídeo começar com áudio sozinho, então quem assiste entra mudo e clica em **Ativar som** uma vez. Sem isso o `play()` falhava e a tela ficava preta.
 - O apresentador vê no cabeçalho a resolução, os fps e os Mbps que estão realmente saindo, e um aviso quando o gargalo é a banda ou a CPU.
 - Fechar uma janela no navegador tira ela do ar nos dois lados; o aviso vai pelo canal de dados, porque o `close` da chamada não é confiável.
 

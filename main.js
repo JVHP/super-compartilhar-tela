@@ -1,3 +1,4 @@
+import '@fontsource-variable/archivo/wdth.css' // embutida no build: o proxy do Discord barra fonte de CDN
 import Peer from 'peerjs'
 import { version } from './package.json' // import nomeado: o Vite só embute o campo usado, não o package.json inteiro
 
@@ -104,7 +105,6 @@ const links = new Map() // slot -> { conn, again }: uma ligação de dados por t
 const backoff = new Map() // slot -> quanto esperar antes de sondar de novo
 const viewers = new Set() // quem está me assistindo (só enche se eu transmitir)
 let mine = null // maximizar local: manda em tudo, mas só pra mim
-let gauge = ''
 let sound = false
 let setFocus = () => {}
 
@@ -113,7 +113,7 @@ const report = () => {
     const on = [...links.values()].some(l => l.conn.open)
     return status(`${on ? 'Conectado' : 'Aguardando'}${note}`, note ? 'err' : on ? 'ok' : '')
   }
-  status(`${viewers.size} ${viewers.size === 1 ? 'pessoa' : 'pessoas'} assistindo${gauge}`, 'ok')
+  status(`${viewers.size} ${viewers.size === 1 ? 'pessoa' : 'pessoas'} assistindo`, 'ok')
 }
 
 // Autoplay COM SOM é bloqueado pelo navegador: o play() falha e quem assiste fica com a tela preta.
@@ -121,13 +121,58 @@ const report = () => {
 // com áudio, bloqueado; sem áudio, passava. Então todo vídeo entra mudo e o som liga num clique.
 const play = v => {
   v.muted = v.dataset.own === '1' || !sound // a própria tela sempre muda: microfonia
+  v.volume = $('volume').valueAsNumber
   v.play().catch(() => {}) // play() explícito: o atributo autoplay sozinho não garante nada
 }
-$('sound').onclick = () => {
-  sound = true
+const setSound = on => {
+  sound = on
+  $('mute').ariaPressed = String(on)
   document.querySelectorAll('main video').forEach(play)
   $('sound').hidden = true
 }
+$('sound').onclick = () => setSound(true)
+$('mute').onclick = () => {
+  if (!sound && !$('volume').valueAsNumber) $('volume').value = 1 // ligar o som no volume zero pareceria quebrado
+  setSound(!sound)
+}
+$('volume').oninput = () => setSound($('volume').valueAsNumber > 0)
+
+// ---------- como a pessoa vê: tela cheia, janela flutuante e barras escondidas ----------
+// dentro do Discord o iframe pode não ter permissão pra isso: melhor sem botão do que com botão morto
+$('full').hidden = !document.fullscreenEnabled
+$('pip').hidden = !document.pictureInPictureEnabled
+const setCine = on => {
+  document.body.classList.toggle('cine', on)
+  $('cine').ariaPressed = String(on)
+  $('cine').ariaLabel = on ? 'Fixar barras' : 'Esconder barras'
+  $('cine').title = $('cine').ariaLabel + ' (H)'
+}
+let idle
+const wake = () => {
+  document.body.classList.remove('idle')
+  clearTimeout(idle)
+  idle = setTimeout(() => document.body.classList.add('idle'), 2500)
+}
+for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, wake)
+$('cine').onclick = () => setCine(!document.body.classList.contains('cine'))
+$('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
+document.onfullscreenchange = () => {
+  const on = !!document.fullscreenElement
+  setCine(on)
+  $('full').ariaLabel = on ? 'Sair da tela cheia' : 'Tela cheia'
+  $('full').title = $('full').ariaLabel + ' (F)'
+}
+$('pip').onclick = () => {
+  if (document.pictureInPictureElement) return document.exitPictureInPicture()
+  // a de outra pessoa primeiro: ninguém quer a própria tela flutuando em cima dela mesma
+  const v = document.querySelector('#stage video:not([hidden], [data-own])') ?? document.querySelector('main video:not([hidden])')
+  v?.requestPictureInPicture().catch(() => {})
+}
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.matches('select')) return
+  const b = $({ f: 'full', m: 'mute', h: 'cine' }[e.key.toLowerCase()])
+  if (b?.checkVisibility()) b.click()
+})
 
 // cada janela compartilhada é um vídeo no mosaico; a câmera própria fica por cima, num canto.
 // Câmera de outra pessoa entra como tile: com dois transmissores o canto não teria dono único.
@@ -138,7 +183,15 @@ const tile = (id, stream, own) => {
     v.dataset.id = id
     if (own) v.dataset.own = '1'
     v.onclick = () => onTile(id)
-    $('stage').append(v)
+    const box = Object.assign(document.createElement('figure'), { className: 'tile' })
+    const btn = document.createElement('button') // o clique no vídeo não existe pra quem usa teclado
+    btn.onclick = v.onclick
+    const name = document.createElement('figcaption')
+    // ninguém informa nome na sala; o número do slot é o que distingue um transmissor do outro
+    const cam = id.endsWith('/cam')
+    name.textContent = own ? 'Sua tela' : `${cam ? 'Câmera' : 'Tela'} do transmissor ${owner(id).split('-').pop()}`
+    box.append(v, name, btn)
+    $('stage').append(box)
   }
   v.srcObject = stream
   play(v)
@@ -147,13 +200,13 @@ const tile = (id, stream, own) => {
   relayout()
 }
 const untile = id => {
-  $('stage').querySelector(`[data-id="${id}"]`)?.remove()
+  $('stage').querySelector(`[data-id="${id}"]`)?.parentElement.remove()
   relayout()
 }
-const titleOf = (id, own) =>
-  own ? (focusOf.get(me) === id ? 'Clique para tirar o destaque' : 'Clique para destacar esta janela para quem assiste')
-  : id === mine ? 'Clique para voltar ao mosaico'
-  : 'Clique para maximizar só pra você'
+const actionOf = (id, own) =>
+  own ? (focusOf.get(me) === id ? 'Tirar destaque' : 'Destacar para todos')
+  : id === mine ? 'Voltar ao mosaico'
+  : 'Ampliar só para mim'
 // quem maximizou local manda em tudo; senão, cada dono esconde as janelas que ele mesmo não destacou.
 // O que some continua chegando (a 150 kbps), pra troca de destaque ser instantânea.
 const relayout = () => {
@@ -163,13 +216,19 @@ const relayout = () => {
     const id = v.dataset.id
     const f = focusOf.get(owner(id))
     v.hidden = mine ? id !== mine : !!f && f !== id
-    v.classList.toggle('solo', id === mine)
-    v.title = titleOf(id, v.dataset.own === '1')
+    v.parentElement.hidden = v.hidden
+    v.parentElement.lastChild.textContent = actionOf(id, v.dataset.own === '1')
     if (!v.hidden) n++
   }
-  stage.classList.toggle('has-solo', !!mine)
-  stage.style.gridTemplateColumns = `repeat(${Math.ceil(Math.sqrt(n)) || 1}, 1fr)`
+  // testa cada número de colunas e fica com o que dá a maior imagem 16:9: em pé, duas telas vão empilhadas
+  const { clientWidth: w, clientHeight: h } = document.querySelector('main')
+  const size = c => Math.min(w / c, ((h / Math.ceil(n / c)) * 16) / 9)
+  let cols = 1
+  for (let c = 2; c <= n; c++) if (size(c) > size(cols)) cols = c
+  stage.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`
+  $('vol').hidden = ![...live.values()].some(s => s.getAudioTracks().length)
 }
+new ResizeObserver(() => relayout()).observe(document.querySelector('main'))
 const onTile = id => {
   if (owner(id) === me) return setFocus(focusOf.get(me) === id ? null : id) // minha janela: destaco pra quem assiste
   mine = mine === id ? null : id // janela de outra pessoa: maximizo só pra mim
@@ -259,7 +318,10 @@ peer.on('error', e => {
   status('Erro: ' + e.type, 'err')
 })
 slots.forEach((s, i) => setTimeout(() => dial(s), i * 300)) // escalonado pra não sair tudo de uma vez
-if (!broadcasting) $('go').onclick = () => openLink(`${publicUrl}/?room=${room}&host`)
+if (!broadcasting) {
+  $('go').onclick = $('goToo').onclick = () => openLink(`${publicUrl}/?room=${room}&host`)
+  $('go').disabled = false
+}
 report()
 
 // ---------- papel de quem transmite: só pra quem ocupou um slot ----------
@@ -282,17 +344,13 @@ if (broadcasting) {
     const report_ = c && (await c.peerConnection?.getStats().catch(() => null))
     let s
     report_?.forEach(r => r.type === 'outbound-rtp' && r.kind === 'video' && (s = r))
-    if (!s?.frameHeight) {
-      if (!gauge) return
-      gauge = ''
-      return report()
-    }
+    if (!s?.frameHeight) return void ($('gauge').textContent = '')
     const prev = last
     last = s
     const mbps = prev?.ssrc === s.ssrc && s.timestamp > prev.timestamp ? ((s.bytesSent - prev.bytesSent) * 8) / (s.timestamp - prev.timestamp) / 1e3 : 0
     const why = { cpu: 'CPU', bandwidth: 'banda' }[s.qualityLimitationReason]
-    gauge = ` · ${s.frameWidth}×${s.frameHeight} ${Math.round(s.framesPerSecond || 0)}fps ${mbps.toFixed(1)} Mbps${why ? ` · limitado por ${why}` : ''}`
-    report()
+    $('gauge').textContent = `${s.frameWidth}×${s.frameHeight} ${Math.round(s.framesPerSecond || 0)}fps ${mbps.toFixed(1)} Mbps${why ? ` · limitado por ${why}` : ''}`
+    $('gauge').classList.toggle('warn', !!why)
   }, 2000)
 
   const quality = () => {
@@ -336,6 +394,53 @@ if (broadcasting) {
         await s.setParameters(p).catch(() => {})
       }
     }
+  }
+  // ---------- som: só o do aplicativo escolhido, pra não levar as vozes da chamada junto ----------
+  // Sem windowAudio, o Chrome manda o som do PC INTEIRO ao compartilhar uma janela. Pedindo 'window' ele isola
+  // o aplicativo, mas onde não sabe isolar volta calado pro som do PC; por isso só pedimos onde funciona
+  // (Chromium 146+ no Windows 11, 150+ no macOS) e, fora daí, a janela vai muda.
+  let perApp = false
+  navigator.userAgentData?.getHighEntropyValues(['platformVersion', 'fullVersionList']).then(u => {
+    const chromium = parseInt(u.fullVersionList?.find(b => b.brand === 'Chromium')?.version) || 0
+    const os = parseInt(u.platformVersion) || 0 // no Windows, 13 ou mais quer dizer Windows 11
+    perApp = (u.platform === 'Windows' && os >= 13 && chromium >= 146) || (u.platform === 'macOS' && os >= 15 && chromium >= 150)
+  }).catch(() => {})
+  let tipTimer
+  const tip = text => {
+    $('tip').textContent = text
+    $('tip').hidden = false
+    clearTimeout(tipTimer)
+    tipTimer = setTimeout(() => ($('tip').hidden = true), 9000)
+  }
+  const capture = async () => {
+    const mode = $('audio').value
+    if (mode === 'off') return navigator.mediaDevices.getDisplayMedia({ video: screenVideo(), audio: false })
+    const pc = mode === 'pc'
+    // navegador que não conhece a opção nem chega a lê-la: é assim que dá pra saber se ela valeu
+    let honored = false
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: screenVideo(),
+      audio: { restrictOwnAudio: true }, // o som desta página é o dos outros transmissores: não devolve pra eles
+      systemAudio: pc ? 'include' : 'exclude',
+      get windowAudio() {
+        honored = true
+        return pc ? 'system' : perApp ? 'window' : 'exclude'
+      },
+    })
+    if (pc) return stream
+    const surface = stream.getVideoTracks()[0].getSettings().displaySurface
+    if (surface === 'browser') return stream // aba: o som sempre foi só dela
+    // cinto e suspensório: melhor ir sem som do que vazar a conversa
+    if (surface !== 'window' || !perApp || !honored)
+      stream.getAudioTracks().forEach(t => {
+        t.stop()
+        stream.removeTrack(t)
+      })
+    if (surface === 'monitor') tip('A tela inteira vai sem som, para não levar as vozes da chamada. Para ter som, compartilhe uma janela ou aba.')
+    else if (!stream.getAudioTracks().length)
+      tip(perApp && honored ? 'Esta janela está sem som. Para incluir, marque a opção de áudio ao escolher a janela.'
+        : 'Este navegador não separa o som por janela, então ela vai sem som. Uma aba do Chrome vai com som, sem as vozes.')
+    return stream
   }
   const call = (id, to) => {
     const { stream, kind } = shares.get(id)
@@ -390,7 +495,7 @@ if (broadcasting) {
   const share = async kind => {
     const stream =
       kind === 'screen'
-        ? await navigator.mediaDevices.getDisplayMedia({ video: screenVideo(), audio: true })
+        ? await capture()
         : await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } })
     const id = `${me}/${kind === 'cam' ? 'cam' : 'screen' + next++}`
     shares.set(id, { stream, kind })
@@ -456,10 +561,18 @@ if (broadcasting) {
     }
     tune()
   }
-  $('shareUrl').value = `${publicUrl}/?room=${room}`
+  $('start').onclick = () => $('screenBtn').click()
+  $('start').disabled = false
+  $('copy').hidden = false
   $('copy').onclick = async () => {
-    await navigator.clipboard.writeText($('shareUrl').value)
+    const url = `${publicUrl}/?room=${room}`
+    try {
+      await navigator.clipboard.writeText(url)
+    } catch {
+      return prompt('Copie o link para assistir:', url) // sem permissão de área de transferência
+    }
     $('copy').lastChild.textContent = 'Copiado!'
     setTimeout(() => ($('copy').lastChild.textContent = 'Copiar link'), 1500)
   }
 }
+document.querySelector('footer').inert = false
