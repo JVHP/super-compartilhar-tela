@@ -5,98 +5,129 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Super Compartilhar Tela</title>
   <style>
+    /* neutro de propósito: fundo colorido em volta altera a cor percebida da tela compartilhada */
     :root {
-      --bg: #1e1f22; --panel: #2b2d31; --raised: #383a40; --raised-hi: #44464d; --line: #3f4147;
-      --text: #f2f3f5; --muted: #b5bac1; --brand: #5865f2; --brand-hi: #4752c4; --ok: #23a55a; --err: #f23f43;
+      --bg: #161616; --stage: #0c0c0c; --raised: #2a2a2a; --raised-hi: #383838; --line: #3a3a3a;
+      --text: #f4f2ec; --muted: #aba89f; --brand: #5865f2; --brand-hi: #4752c4; --on-brand: #fff;
+      --ok: #45bd6c; --err: #e5402f; --stop: #c93222; --stop-hi: #ae2819;
       color-scheme: dark;
     }
     * { box-sizing: border-box }
     [hidden] { display: none !important }
-    body { margin: 0; height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); color: var(--text); font: 15px/1.4 "gg sans", "Noto Sans", system-ui, sans-serif }
+    body { margin: 0; height: 100dvh; overflow: hidden; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); background: var(--bg); color: var(--text); font: 15px/1.4 "Archivo Variable", system-ui, sans-serif }
     button { font: inherit; color: inherit; border: 0; cursor: pointer }
     :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px }
     .i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
     body:not(.host) .only-host, body:not(.viewer) .only-viewer { display: none }
 
-    header { display: flex; align-items: center; gap: 10px; padding: 12px 16px }
-    .brand { display: flex; align-items: center; gap: 8px; margin-right: auto; font-weight: 700 }
+    header { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-stretch: 112%; white-space: nowrap }
     .brand .i { color: var(--brand) }
-    .ver { font-size: 11px; font-weight: 500; color: var(--muted); opacity: .45; letter-spacing: .02em }
-    .live { display: none; padding: 3px 8px; border-radius: 4px; background: var(--err); color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .06em }
-    body:has(video:not([hidden])) .live { display: inline-block }
-    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 99px; background: var(--panel); color: var(--muted); font-size: 13px }
-    .pill::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted) }
-    .pill[data-state="ok"]::before { background: var(--ok) }
-    .pill[data-state="err"] { color: var(--text) }
-    .pill[data-state="err"]::before { background: var(--err) }
-    body:has(.pill[data-state="err"]) .orb { animation: none; color: var(--err); background: radial-gradient(circle, rgb(242 63 67 / .3), rgb(242 63 67 / .05) 70%) }
+    .ver { font-size: 12px; font-weight: 400; font-stretch: 100%; color: var(--muted); opacity: .7 }
+    .live { display: none; padding: 3px 8px; border-radius: 4px; background: var(--stop); color: #fff; font-size: 13px; font-weight: 700; white-space: nowrap }
+    body:has(main video:not([hidden])) .live { display: block }
+    .info { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 16px; font-size: 14px }
+    #gauge { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap }
+    #gauge.warn { color: #a5adff }
+    #status { min-width: 0; display: flex; align-items: center; gap: 8px }
+    #status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted) }
+    #status[data-state="ok"]::before { background: var(--ok) }
+    #status[data-state="err"]::before { background: var(--err) }
 
-    main { position: relative; min-height: 0; margin: 0 16px 16px; display: grid; place-items: center; overflow: hidden; border-radius: 12px; background: #111214 }
-    .empty { max-width: 420px; padding: 24px; text-align: center; text-wrap: balance }
-    main:has(video:not([hidden])) .empty { display: none }
-    .orb { width: 96px; height: 96px; margin: 0 auto 20px; display: grid; place-items: center; border-radius: 50%; color: var(--brand); background: radial-gradient(circle, rgb(88 101 242 / .35), rgb(88 101 242 / .06) 70%); animation: pulse 2.4s ease-in-out infinite }
-    .orb .i { width: 44px; height: 44px }
-    h1 { margin: 0 0 6px; font-size: 20px }
-    .empty p { margin: 0 0 20px; color: var(--muted) }
-    @keyframes pulse { 50% { transform: scale(1.07) } }
-    @media (prefers-reduced-motion: reduce) { .orb { animation: none } }
-
-    #stage { position: absolute; inset: 0; display: grid; gap: 4px; padding: 4px }
+    main { position: relative; min-height: 0; margin: 0 12px; overflow: hidden; border-radius: 10px; background: var(--stage) }
+    #stage { position: absolute; inset: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 6px }
     /* sem janelas o palco é invisível, mas cobriria a tela toda e engoliria o clique no botão abaixo dele */
     #stage:not(:has(video)) { display: none }
-    #stage video { width: 100%; height: 100%; min-height: 0; object-fit: contain; background: #000; border-radius: 6px; cursor: pointer }
-    #stage video.solo { outline: 2px solid var(--brand) }
-    #stage.has-solo { grid-template-columns: 1fr !important }
-    #stage.has-solo video:not(.solo) { display: none }
+    .tile { position: relative; min-width: 0; min-height: 0; margin: 0; overflow: hidden; background: #000; border-radius: 6px }
+    .tile video { display: block; width: 100%; height: 100%; object-fit: contain; cursor: pointer }
+    .tile figcaption, .tile button { position: absolute; padding: 5px 10px; border-radius: 6px; background: rgb(12 12 12 / .82); font-size: 13px; font-weight: 600 }
+    .tile figcaption { left: 10px; bottom: 10px; pointer-events: none }
+    .tile button { top: 10px; right: 10px; min-height: 36px }
+    .tile button:hover { background: #000 }
+    /* com uma janela só não há o que destacar nem de quem distinguir */
+    .tile:only-child :is(figcaption, button) { display: none }
+    @media (hover: hover) {
+      .tile :is(figcaption, button) { opacity: 0; transition: opacity .15s }
+      .tile:is(:hover, :focus-within) :is(figcaption, button) { opacity: 1 }
+    }
+    #cam { position: absolute; right: 16px; bottom: 16px; width: min(28%, 280px); aspect-ratio: 16 / 9; object-fit: cover; background: #000; border-radius: 8px; box-shadow: 0 0 0 2px var(--bg), 0 8px 24px rgb(0 0 0 / .5) }
     /* só a câmera no ar: ela ocupa o palco todo em vez de ficar num canto */
-    main:not(:has(#stage video)) #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; border: 0; border-radius: 0; box-shadow: none }
-    #cam { position: absolute; right: 16px; bottom: 16px; width: min(28%, 320px); aspect-ratio: 16 / 9; object-fit: cover; background: #000; border: 2px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / .5) }
+    main:not(:has(#stage video)) #cam { inset: 0; width: 100%; height: 100%; object-fit: contain; border-radius: 0; box-shadow: none }
 
+    /* sem ninguém no ar: a carta de barras da TV, que é o que "sem sinal" sempre pareceu */
+    .empty { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) clamp(16px, 5vh, 44px) auto }
+    main:has(video:not([hidden])) .empty { display: none }
+    .bars { background: linear-gradient(90deg, #d6d2c6 0 14.29%, #f0c02e 0 28.57%, #35b3ad 0 42.86%, #45a65c 0 57.14%, #b34a97 0 71.43%, #d3432f 0 85.71%, #3157b5 0) }
+    .bars + .bars { background: linear-gradient(90deg, #3157b5 0 14.29%, #0c0c0c 0 28.57%, #b34a97 0 42.86%, #0c0c0c 0 57.14%, #35b3ad 0 71.43%, #0c0c0c 0 85.71%, #d6d2c6 0) }
+    .bars { transition: filter .4s }
+    body:has(#status[data-state="err"]) .bars { filter: grayscale(1) brightness(.6) }
+    .say { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 40px; padding: clamp(20px, 4vh, 40px) clamp(20px, 4vw, 48px) }
+    h1 { margin: 0 0 6px; font-size: clamp(26px, 4vw, 46px); line-height: 1.05; font-weight: 750; font-stretch: 120%; letter-spacing: -.015em; text-wrap: balance }
+    .say p { margin: 0; color: var(--muted); font-size: 16px; text-wrap: pretty }
+
+    .cta, .ctl, .sound { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 46px; padding: 0 18px; border-radius: 8px; font-weight: 600; white-space: nowrap; transition: background .15s }
+    .cta, .sound { background: var(--brand); color: var(--on-brand) }
+    .cta:hover, .sound:hover { background: var(--brand-hi) }
+    .say .cta { min-height: 54px; padding: 0 26px; font-size: 17px }
+    button:disabled { opacity: .5; cursor: default }
     /* o navegador só libera áudio depois de um clique da pessoa: até então o vídeo roda mudo */
-    .sound { position: absolute; left: 16px; bottom: 16px; z-index: 1; display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 8px; background: var(--brand); color: #fff; font-weight: 600 }
-    .sound:hover { background: var(--brand-hi) }
+    .sound { position: absolute; left: 50%; bottom: 20px; z-index: 1; translate: -50%; box-shadow: 0 6px 24px rgb(0 0 0 / .5) }
     main:not(:has(video:not([hidden]))) .sound { display: none }
-    /* quem transmite tambem precisa do botao: o som de quem transmite junto nao e microfonia */
 
-    .cta, .ctl { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 8px; font-weight: 600; transition: background .15s }
-    .cta { background: var(--brand); color: #fff }
-    .cta:hover { background: var(--brand-hi) }
-    footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 0 16px 16px }
+    #tip { position: absolute; top: 16px; left: 50%; z-index: 1; width: max-content; max-width: min(560px, calc(100% - 32px)); margin: 0; padding: 12px 18px; translate: -50%; border-radius: 8px; background: var(--text); color: #161616; font-weight: 550; text-wrap: pretty; box-shadow: 0 6px 24px rgb(0 0 0 / .5) }
+
+    /* laterais de mesma largura: o grupo do meio fica no centro da tela, não no centro do que sobrou */
+    footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 10px 12px }
+    footer > div { display: flex; align-items: center; gap: 8px }
+    footer > :last-child { justify-content: flex-end }
+    footer[inert] { opacity: .5 }
     .ctl { background: var(--raised) }
     .ctl:hover { background: var(--raised-hi) }
-    .ctl[aria-pressed="true"] { background: var(--err); color: #fff }
-    .ctl[aria-pressed="true"]:hover { background: #da373c }
+    .ctl.icon { width: 46px; padding: 0 }
+    .ctl.stop[aria-pressed="true"] { background: var(--stop); color: #fff }
+    .ctl.stop[aria-pressed="true"]:hover { background: var(--stop-hi) }
     .ctl .on, .ctl[aria-pressed="true"] .off { display: none }
     .ctl[aria-pressed="true"] .on { display: inline }
-    .quality { display: inline-flex; align-items: center; gap: 8px; padding: 0 6px 0 14px; border-radius: 8px; background: var(--raised); color: var(--muted) }
-    .quality:hover { background: var(--raised-hi) }
-    .quality select { padding: 10px 4px; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer }
-    .quality select:focus-visible { outline: 0 }
+    .quality { padding: 0 6px 0 14px }
+    .quality select { max-width: 150px; height: 46px; text-overflow: ellipsis; border: 0; outline: 0; background: none; color: inherit; font: inherit; cursor: pointer }
     .quality:has(select:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px }
-    .quality option { background: var(--panel) }
-    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-    .share { flex: 0 1 420px; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel) }
-    .share input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--muted); font: 13px ui-monospace, monospace }
-    .share button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; background: var(--raised); font-size: 13px }
-    .share button:hover { background: var(--raised-hi) }
-    @media (max-width: 560px) { .brand b, .ver { display: none } .ctl { padding: 10px 14px } .gta body::before, .gta body::after { background-size: auto 30vh } }
+    .quality option { background: var(--raised) }
+    .vol { display: flex; align-items: center; gap: 8px }
+    .vol input { width: 88px; height: 46px; margin: 0 8px 0 0; accent-color: var(--brand); cursor: pointer }
+    /* controles de quem está vendo só fazem sentido com alguma imagem no palco */
+    body:not(:has(main video:not([hidden]))) .view, main:not(:has(video:not([hidden]))) ~ footer :is(#goToo, #screenBtn) { display: none }
 
-    /* tema de temporada "Vice City" (GTA 6): ligado pelo script no fim do <head>, expira sozinho em 1/12/2026 */
-    .gta { --bg: #170a2b; --panel: #251041; --raised: #36185c; --raised-hi: #4a2178; --line: #4b2a74; --text: #fff3e6; --muted: #d2a7e0; --brand: #ff2d7a; --brand-hi: #d81b63; --ok: #13e2a4 }
+    /* cinema: a imagem ocupa tudo e as barras viram camadas que somem com o mouse parado */
+    body.cine:has(main video:not([hidden])) {
+      & main { grid-area: 1 / 1 / -1 / -1; margin: 0; border-radius: 0 }
+      & header, & footer { z-index: 2; background: rgb(18 18 18 / .92); transition: opacity .2s }
+      & header { grid-area: 1 / 1 } & footer { grid-area: 3 / 1 }
+      & .sound { bottom: 90px }
+      &.idle { cursor: none }
+      &.idle :is(header, footer) { opacity: 0; pointer-events: none }
+    }
+
+    @media (max-width: 1100px) { footer .ctl:not(.quality) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } footer .ctl:not(.quality) { width: 46px; padding: 0 } .ver { display: none } }
+    @media (max-width: 960px) { footer { display: flex; flex-wrap: wrap; justify-content: center } .viewer footer > :first-child { display: none } }
+    @media (max-width: 760px) {
+      .brand b { display: none }
+      #gauge { display: none }
+      main { margin: 0 8px }
+      footer { padding: 8px }
+      .quality select { width: 116px }
+      .vol input { width: 72px }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+
+    /* tema de temporada "Vice City" (GTA 6): ligado pelo script no fim do <head>, expirou em 1/12/2026 */
+    .gta { --bg: #170a2b; --stage: transparent; --raised: #6b2362; --raised-hi: #84306f; --text: #fff3e6; --muted: #ffe3d0; --brand: #ffb13d; --brand-hi: #ffc56b; --on-brand: #1a1503 }
     .gta body { background: linear-gradient(180deg, #2b3a6b, #5b4a8f 18%, #8a5398 38%, #c2607f 55%, #e8835a 72%, #f5a95c 86%, #f8c96e) fixed }
-    .gta .empty { text-shadow: 0 1px 10px rgb(45 12 60 / .55) }
-    .gta .empty p { color: #ffeede }
-    .gta .brand .i { color: #ffb13d }
-    .gta .brand b { background: linear-gradient(95deg, #ff2d7a, #ffb13d); -webkit-background-clip: text; background-clip: text; color: transparent }
     .gta body::before, .gta body::after { content: ""; position: fixed; bottom: 0; z-index: -1; width: 56vh; height: 72vh; background: url(/palmeiras-1.webp) no-repeat bottom / auto 72vh; pointer-events: none }
     .gta body::before { left: 0 }
     .gta body::after { right: 0; transform: scaleX(-1) }
-    .gta main { background: none; box-shadow: inset 0 0 0 1px rgb(255 45 122 / .22), inset 0 0 48px rgb(255 45 122 / .12) }
-    .gta .orb { color: #ffb13d; background: radial-gradient(circle, rgb(255 45 122 / .4), rgb(255 177 61 / .08) 70%) }
-    .gta .ctl:not([aria-pressed="true"]), .gta .quality, .gta .share button { background: linear-gradient(95deg, #c7246b, #ff6a3d); color: #fff; box-shadow: 0 2px 10px rgb(58 8 40 / .35) }
-    .gta .ctl:not([aria-pressed="true"]):hover, .gta .quality:hover, .gta .share button:hover { background: linear-gradient(95deg, #a81659, #e8562c) }
-    .gta .cta, .gta .sound { background: linear-gradient(95deg, #ff2d7a, #ff7a3d) }
-    .gta .cta:hover, .gta .sound:hover { background: linear-gradient(95deg, #d81b63, #e0601f) }
+    .gta .bars { visibility: hidden }
+    .gta .say { background: rgb(45 12 60 / .72) }
   </style>
   <script>if (Date.now() < +new Date(2026, 11, 1)) document.documentElement.classList.add('gta')</script>
 </head>
@@ -109,33 +140,49 @@
     <symbol id="i-hd" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9v6M10 9v6M6 12h4M14 9v6h1.5a3 3 0 0 0 0-6z"/></symbol>
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 9.5a3.5 3.5 0 0 1 0 5M19.1 6.4a8 8 0 0 1 0 11.2"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 9.5l5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><path d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"/><rect x="13" y="14" width="9" height="6" rx="1"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></symbol>
+    <symbol id="i-bar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18"/></symbol>
   </svg>
 
   <header>
     <div class="brand"><svg class="i" aria-hidden="true"><use href="#i-live"/></svg><b>Super Compartilhar Tela</b><small class="ver" id="ver"></small></div>
-    <span class="live">AO VIVO</span>
-    <span id="status" class="pill" role="status">Carregando…</span>
+    <span class="live">Ao vivo</span>
+    <div class="info">
+      <span id="gauge"></span>
+      <span id="status" role="status">Carregando…</span>
+    </div>
+    <button id="copy" class="ctl only-host" hidden><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span>Copiar link</span></button>
   </header>
 
   <main>
     <div class="empty">
-      <div class="orb"><svg class="i" aria-hidden="true"><use href="#i-live"/></svg></div>
-      <h1 class="only-viewer">Aguardando transmissão</h1>
-      <p class="only-viewer">Quando alguém transmitir neste canal, aparece aqui.</p>
-      <button id="go" class="cta only-viewer"><svg class="i" aria-hidden="true"><use href="#i-live"/></svg>Transmitir</button>
-      <h1 class="only-host">Escolha o que compartilhar</h1>
-      <p class="only-host">Tela e câmera vão direto para quem estiver no canal de voz.</p>
+      <div class="bars"></div>
+      <div class="bars"></div>
+      <div class="say">
+        <div class="only-viewer">
+          <h1>Ninguém no ar ainda</h1>
+          <p>Quando alguém transmitir neste canal, a tela aparece aqui.</p>
+        </div>
+        <button id="go" class="cta only-viewer" disabled><svg class="i" aria-hidden="true"><use href="#i-live"/></svg>Transmitir</button>
+        <div class="only-host">
+          <h1>Escolha o que compartilhar</h1>
+          <p>Tela e câmera vão direto para quem estiver no canal de voz.</p>
+        </div>
+        <button id="start" class="cta only-host" disabled><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg>Compartilhar tela</button>
+      </div>
     </div>
     <div id="stage"></div>
     <video id="cam" autoplay playsinline hidden data-own="1"></video>
+    <p id="tip" role="status" hidden></p>
     <button id="sound" class="sound" hidden><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg>Ativar som</button>
   </main>
 
-  <footer class="only-host">
-    <button id="screenBtn" class="ctl" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="off">Compartilhar tela</span><span class="on">Parar tela</span></button>
-    <button id="addBtn" class="ctl" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>Adicionar janela</span></button>
-    <button id="camBtn" class="ctl" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-cam"/></svg><span class="off">Ligar câmera</span><span class="on">Desligar câmera</span></button>
-    <label class="quality">
+  <!-- inert até a conexão ficar pronta: antes disso os botões ainda não fazem nada -->
+  <footer inert>
+    <div>
+    <label class="ctl quality only-host">
       <svg class="i" aria-hidden="true"><use href="#i-hd"/></svg>
       <span class="sr">Qualidade da tela</span>
       <!-- valor: altura máx (0 = original), fps, Mbps por pessoa -->
@@ -147,9 +194,30 @@
         <option value="0,60,20">Original · 60 fps · 20 Mbps</option>
       </select>
     </label>
-    <div class="share">
-      <input id="shareUrl" readonly aria-label="Link para assistir no navegador">
-      <button id="copy"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg><span>Copiar link</span></button>
+    <label class="ctl quality only-host">
+      <svg class="i" aria-hidden="true"><use href="#i-sound"/></svg>
+      <span class="sr">Som que vai junto com a tela</span>
+      <select id="audio" title="Som da janela: só o aplicativo ou a aba, sem as vozes da chamada. Som do PC todo: leva as vozes junto. Vale para a próxima janela compartilhada.">
+        <option value="app" selected>Som da janela</option>
+        <option value="pc">Som do PC todo</option>
+        <option value="off">Sem som</option>
+      </select>
+    </label>
+    </div>
+    <div>
+      <button id="screenBtn" class="ctl stop only-host" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="off">Compartilhar tela</span><span class="on">Parar tela</span></button>
+      <button id="addBtn" class="ctl only-host" title="Adicionar janela" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>Adicionar janela</span></button>
+      <button id="camBtn" class="ctl stop only-host" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-cam"/></svg><span class="off">Ligar câmera</span><span class="on">Desligar câmera</span></button>
+      <button id="goToo" class="ctl only-viewer"><svg class="i" aria-hidden="true"><use href="#i-live"/></svg><span>Transmitir também</span></button>
+    </div>
+    <div>
+      <div id="vol" class="vol view" hidden>
+        <button id="mute" class="ctl icon" aria-label="Som" aria-pressed="false" title="Som (M)"><svg class="i off" aria-hidden="true"><use href="#i-mute"/></svg><svg class="i on" aria-hidden="true"><use href="#i-sound"/></svg></button>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+      </div>
+      <button id="pip" class="ctl icon view" aria-label="Janela flutuante" title="Janela flutuante"><svg class="i" aria-hidden="true"><use href="#i-pip"/></svg></button>
+      <button id="cine" class="ctl icon view" aria-pressed="false" aria-label="Esconder barras" title="Esconder barras (H)"><svg class="i" aria-hidden="true"><use href="#i-bar"/></svg></button>
+      <button id="full" class="ctl icon view" aria-label="Tela cheia" title="Tela cheia (F)"><svg class="i" aria-hidden="true"><use href="#i-full"/></svg></button>
     </div>
   </footer>
   <script type="module" src="/main.js"></script>
