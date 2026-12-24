@@ -199,8 +199,18 @@ const tile = (id, stream, own) => {
   if (!own && !sound && stream.getAudioTracks().length) $('sound').hidden = false
   relayout()
 }
+// só o som de um aplicativo: toca num vídeo escondido fora do palco, pra não abrir um quadro preto no mosaico
+const soundOnly = (id, stream) => {
+  const v = Object.assign(document.createElement('video'), { hidden: true, playsInline: true, srcObject: stream })
+  v.dataset.id = id
+  document.querySelector('main').append(v)
+  play(v)
+  if (!sound) $('sound').hidden = false
+  relayout()
+}
 const untile = id => {
-  $('stage').querySelector(`[data-id="${id}"]`)?.parentElement.remove()
+  const v = document.querySelector(`main [data-id="${id}"]`)
+  ;(v?.closest('.tile') ?? v)?.remove()
   relayout()
 }
 const actionOf = (id, own) =>
@@ -295,11 +305,12 @@ const dial = to => {
   conn.on('close', again)
 }
 peer.on('call', c => {
-  const { id } = c.metadata
+  const { id, kind } = c.metadata
   c.answer()
   c.on('stream', s => {
+    if (live.get(id) === s) return // o PeerJS avisa de novo a cada faixa do mesmo stream
     live.set(id, s)
-    tile(id, s, false)
+    kind === 'audio' ? soundOnly(id, s) : tile(id, s, false)
   })
   c.on('close', () => {
     if (live.get(id) !== c.remoteStream) return
@@ -436,11 +447,32 @@ if (broadcasting) {
         t.stop()
         stream.removeTrack(t)
       })
-    if (surface === 'monitor') tip('A tela inteira vai sem som, para não levar as vozes da chamada. Para ter som, compartilhe uma janela ou aba.')
+    if (surface === 'monitor') tip('A tela inteira vai sem som, para não levar as vozes da chamada. Para mandar o som do jogo, clique em Adicionar som e escolha a janela dele.')
     else if (!stream.getAudioTracks().length)
       tip(perApp && honored ? 'Esta janela está sem som. Para incluir, marque a opção de áudio ao escolher a janela.'
         : 'Este navegador não separa o som por janela, então ela vai sem som. Uma aba do Chrome vai com som, sem as vozes.')
     return stream
+  }
+  // Tela inteira com o som de um aplicativo só: captura a janela dele e manda apenas o áudio.
+  // getDisplayMedia não existe sem vídeo; a faixa fica viva (parada, o navegador pode encerrar a captura
+  // toda) no mínimo possível, e nunca é enviada.
+  const captureSound = async () => {
+    let honored = false
+    const raw = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { max: 1 }, height: { max: 180 } },
+      audio: { restrictOwnAudio: true },
+      systemAudio: 'exclude',
+      monitorTypeSurfaces: 'exclude',
+      get windowAudio() {
+        honored = true
+        return perApp ? 'window' : 'exclude'
+      },
+    })
+    const surface = raw.getVideoTracks()[0].getSettings().displaySurface
+    if (raw.getAudioTracks().length && (surface === 'browser' || (surface === 'window' && perApp && honored))) return raw
+    raw.getTracks().forEach(t => t.stop())
+    tip(perApp && honored ? 'Não veio som. Escolha a janela ou aba e deixe marcada a opção de áudio.'
+      : 'Este navegador não separa o som por janela. Escolha uma aba do Chrome e marque a opção de áudio.')
   }
   const call = (id, to) => {
     const { stream, kind } = shares.get(id)
@@ -469,7 +501,8 @@ if (broadcasting) {
     report()
   }
   const drop = id => {
-    shares.get(id)?.stream.getTracks().forEach(t => t.stop())
+    const gone = shares.get(id)
+    ;(gone?.raw ?? gone?.stream)?.getTracks().forEach(t => t.stop())
     shares.delete(id)
     calls.filter(c => c.metadata.id === id).forEach(c => c.close())
     calls = calls.filter(c => c.metadata.id !== id)
@@ -482,6 +515,8 @@ if (broadcasting) {
       $('cam').hidden = true
       $('camBtn').ariaPressed = 'false'
     }
+    // som sem nenhuma tela no ar ficaria tocando sem botão pra parar
+    if (!screens().length) for (const [other, s] of [...shares]) if (s.kind === 'audio') drop(other)
     syncAdd()
     tune()
   }
@@ -489,8 +524,20 @@ if (broadcasting) {
   const syncAdd = () => {
     const n = screens().length
     $('screenBtn').ariaPressed = n ? 'true' : 'false'
-    $('addBtn').hidden = !n
+    $('addBtn').hidden = $('audioBtn').hidden = !n
+    $('audioBtn').ariaPressed = String([...shares.values()].some(s => s.kind === 'audio'))
     $('addBtn').lastChild.textContent = n > 1 ? `Adicionar (${n})` : 'Adicionar janela'
+  }
+  const shareSound = async () => {
+    const raw = await captureSound()
+    if (!raw) return
+    const id = `${me}/audio${next++}`
+    shares.set(id, { raw, stream: new MediaStream(raw.getAudioTracks()), kind: 'audio' })
+    raw.getTracks().forEach(t => (t.onended = () => drop(id)))
+    $('tip').hidden = true // o aviso pedia justamente isto
+    if (!screens().length) return drop(id) // a tela parou enquanto o seletor estava aberto
+    syncAdd()
+    viewers.forEach(to => call(id, to))
   }
   const share = async kind => {
     const stream =
@@ -524,7 +571,7 @@ if (broadcasting) {
 
   const toggle = kind => {
     const ours = [...shares].filter(([, s]) => s.kind === kind)
-    if (!ours.length) return share(kind)
+    if (!ours.length) return kind === 'audio' ? shareSound() : share(kind)
     ours.forEach(([id]) => drop(id))
   }
 
@@ -548,7 +595,7 @@ if (broadcasting) {
   })
   // cancelar o seletor do navegador não é erro
   const run = p => Promise.resolve(p).catch(e => e.name !== 'NotAllowedError' && status(e.message, 'err'))
-  for (const kind of ['screen', 'cam']) {
+  for (const kind of ['screen', 'cam', 'audio']) {
     $(kind + 'Btn').onclick = () => run(toggle(kind))
   }
   $('addBtn').onclick = () => run(share('screen'))

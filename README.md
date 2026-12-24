@@ -44,7 +44,7 @@ O seletor de som, ao lado da qualidade, vale para a próxima janela compartilhad
 | **Sem som** | — | — | — |
 
 - Separar o som por janela exige Chromium 146+ no Windows 11 ou 150+ no macOS 15+. Fora disso o navegador mandaria o som do PC inteiro, então a janela vai **sem som**, com aviso. Uma aba do Chrome funciona em qualquer versão.
-- Com a tela inteira não há como tirar só as vozes: o navegador entrega o som do PC já misturado.
+- Com a tela inteira não há como tirar só as vozes: o navegador entrega o som do PC já misturado. Para ter tela inteira com o som do jogo, compartilhe a tela e clique em **Adicionar som**: escolha a janela do jogo e só o áudio dela vai junto, sem abrir outro quadro.
 - O isolamento é por aplicativo, não por janela: compartilhar a própria janela do Discord leva as vozes, e uma janela do Chrome leva o som de todas as abas (inclusive o Discord web). Nesse caso, compartilhe a aba.
 
 ### Atalhos

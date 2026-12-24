@@ -108,6 +108,8 @@
       &.idle :is(header, footer) { opacity: 0; pointer-events: none }
     }
 
+    /* no ar são muitos botões: os que o ícone já explica perdem o texto primeiro */
+    @media (max-width: 1440px) { body:has(main video:not([hidden])) footer :is(#addBtn, #camBtn) { width: 46px; padding: 0; & > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } } }
     @media (max-width: 1100px) { footer .ctl:not(.quality) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) } footer .ctl:not(.quality) { width: 46px; padding: 0 } .ver { display: none } }
     @media (max-width: 960px) { footer { display: flex; flex-wrap: wrap; justify-content: center } .viewer footer > :first-child { display: none } }
     @media (max-width: 760px) {
@@ -141,6 +143,7 @@
     <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 9.5a3.5 3.5 0 0 1 0 5M19.1 6.4a8 8 0 0 1 0 11.2"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4zM16 9.5l5 5M21 9.5l-5 5"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
     <symbol id="i-pip" viewBox="0 0 24 24"><path d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h4"/><rect x="13" y="14" width="9" height="6" rx="1"/></symbol>
     <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/></symbol>
     <symbol id="i-bar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18"/></symbol>
@@ -207,7 +210,8 @@
     <div>
       <button id="screenBtn" class="ctl stop only-host" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-screen"/></svg><span class="off">Compartilhar tela</span><span class="on">Parar tela</span></button>
       <button id="addBtn" class="ctl only-host" title="Adicionar janela" hidden><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span>Adicionar janela</span></button>
-      <button id="camBtn" class="ctl stop only-host" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-cam"/></svg><span class="off">Ligar câmera</span><span class="on">Desligar câmera</span></button>
+      <button id="audioBtn" class="ctl stop only-host" title="Manda junto só o som de um aplicativo ou aba, sem mostrar a janela dele" aria-pressed="false" hidden><svg class="i" aria-hidden="true"><use href="#i-note"/></svg><span class="off">Adicionar som</span><span class="on">Parar som</span></button>
+      <button id="camBtn" title="Câmera" class="ctl stop only-host" aria-pressed="false"><svg class="i" aria-hidden="true"><use href="#i-cam"/></svg><span class="off">Ligar câmera</span><span class="on">Desligar câmera</span></button>
       <button id="goToo" class="ctl only-viewer"><svg class="i" aria-hidden="true"><use href="#i-live"/></svg><span>Transmitir também</span></button>
     </div>
     <div>
