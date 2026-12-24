@@ -143,22 +143,29 @@ $('full').hidden = !document.fullscreenEnabled
 $('pip').hidden = !document.pictureInPictureEnabled
 const setCine = on => {
   document.body.classList.toggle('cine', on)
-  $('cine').ariaPressed = String(on)
-  $('cine').ariaLabel = on ? 'Fixar barras' : 'Esconder barras'
+  $('cine').ariaPressed = String(!on)
+  $('cine').ariaLabel = on ? 'Fixar barras' : 'Soltar barras'
   $('cine').title = $('cine').ariaLabel + ' (H)'
 }
 let idle
-const wake = () => {
+let revealed = false // toque que só serviu pra trazer as barras de volta: não pode também ampliar a janela
+const wake = e => {
+  if (e?.type === 'pointerdown') revealed = e.pointerType !== 'mouse' && document.body.classList.contains('idle')
   document.body.classList.remove('idle')
   clearTimeout(idle)
-  idle = setTimeout(() => document.body.classList.add('idle'), 2500)
+  idle = setTimeout(() => {
+    // mouse em cima de uma barra ou lista de opções aberta: a pessoa está usando, não some
+    const busy = document.activeElement?.matches('select') || (matchMedia('(hover: hover)').matches && document.querySelector('header .glass:hover, footer .glass:hover'))
+    busy ? wake() : document.body.classList.add('idle')
+  }, 2500)
 }
+for (const s of document.querySelectorAll('select')) s.addEventListener('change', () => s.blur())
 for (const e of ['pointermove', 'pointerdown', 'keydown']) addEventListener(e, wake)
 $('cine').onclick = () => setCine(!document.body.classList.contains('cine'))
 $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
 document.onfullscreenchange = () => {
   const on = !!document.fullscreenElement
-  setCine(on)
+  if (on) setCine(true)
   $('full').ariaLabel = on ? 'Sair da tela cheia' : 'Tela cheia'
   $('full').title = $('full').ariaLabel + ' (F)'
 }
@@ -182,16 +189,19 @@ const tile = (id, stream, own) => {
     v = Object.assign(document.createElement('video'), { autoplay: true, playsInline: true })
     v.dataset.id = id
     if (own) v.dataset.own = '1'
-    v.onclick = () => onTile(id)
+    v.onclick = () => revealed || onTile(id)
     const box = Object.assign(document.createElement('figure'), { className: 'tile' })
     const btn = document.createElement('button') // o clique no vídeo não existe pra quem usa teclado
+    btn.className = 'glass'
     btn.onclick = v.onclick
     const name = document.createElement('figcaption')
+    name.className = 'glass'
     // ninguém informa nome na sala; o número do slot é o que distingue um transmissor do outro
     const cam = id.endsWith('/cam')
     name.textContent = own ? 'Sua tela' : `${cam ? 'Câmera' : 'Tela'} do transmissor ${owner(id).split('-').pop()}`
     box.append(v, name, btn)
     $('stage').append(box)
+    wake()
   }
   v.srcObject = stream
   play(v)

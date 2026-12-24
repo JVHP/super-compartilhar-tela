@@ -49,7 +49,7 @@ O seletor de som, ao lado da qualidade, vale para a próxima janela compartilhad
 
 ### Atalhos
 
-`F` tela cheia · `H` esconder ou fixar as barras · `M` som
+`F` tela cheia · `H` fixar ou soltar as barras (soltas, elas somem com o mouse parado) · `M` som
 
 ### Vários transmitindo ao mesmo tempo
 
